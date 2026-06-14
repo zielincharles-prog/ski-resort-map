@@ -1,0 +1,1452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>Peak Finder — North American Ski Resort Explorer</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+<style>
+  :root{
+    --ink:#10243e;          /* deep slate navy text */
+    --ink-soft:#5b6b7d;
+    --line:#e4e9ef;
+    --panel:#ffffff;
+    --panel-2:#f6f9fc;
+    --accent:#e8612c;       /* warm alpine-sunset accent */
+    --accent-soft:#fdeee7;
+    --shadow:0 10px 40px rgba(16,36,62,.16);
+    /* snowfall ramp */
+    --s0:#9aa5b1; --s1:#8fb8d6; --s2:#4e8ac0; --s3:#2c66ab; --s4:#1e3e8f; --s5:#14216b;
+    font-synthesis:none;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    font-family:"Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;
+    color:var(--ink);background:var(--panel-2);overflow:hidden;
+  }
+  #map{position:absolute;inset:0;background:#eef3f8;z-index:0}
+
+  /* ---------- Header / brand ---------- */
+  .topbar{
+    position:absolute;top:16px;left:16px;z-index:1000;
+    background:rgba(255,255,255,.92);backdrop-filter:blur(8px);
+    border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);
+    padding:12px 14px;max-width:320px;
+  }
+  .brand{display:flex;align-items:center;gap:10px}
+  .brand .mark{
+    width:34px;height:34px;border-radius:9px;flex:0 0 auto;
+    background:linear-gradient(150deg,var(--s3),var(--s5));
+    display:flex;align-items:center;justify-content:center;color:#fff;
+  }
+  .brand h1{font-size:16px;line-height:1.05;margin:0;letter-spacing:.2px}
+  .brand p{margin:2px 0 0;font-size:11.5px;color:var(--ink-soft)}
+  .search{margin-top:10px;position:relative}
+  .search input{
+    width:100%;border:1px solid var(--line);background:#fff;border-radius:9px;
+    padding:8px 10px 8px 30px;font-size:13px;color:var(--ink);outline:none;
+  }
+  .search input:focus{border-color:var(--s3);box-shadow:0 0 0 3px rgba(44,102,171,.14)}
+  .search svg{position:absolute;left:9px;top:50%;transform:translateY(-50%);opacity:.5}
+  .filters{margin-top:9px;border-top:1px solid var(--line);padding-top:9px}
+  .filt-row{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:7px}
+  .filt{width:100%;border:1px solid var(--line);background:#fff;border-radius:8px;
+    padding:6px 8px;font-size:12px;color:var(--ink);outline:none;cursor:pointer;
+    -webkit-appearance:none;appearance:none;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%235b6b7d' stroke-width='1.5' fill='none'/%3E%3C/svg%3E");
+    background-repeat:no-repeat;background-position:right 8px center;padding-right:22px}
+  .filt:focus{border-color:var(--s3);box-shadow:0 0 0 3px rgba(44,102,171,.14)}
+  .filt-foot{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  #f-count{font-size:11px;color:var(--ink-soft)}
+  #f-reset{border:1px solid var(--line);background:var(--panel-2);border-radius:7px;
+    padding:4px 9px;font-size:11px;color:var(--ink-soft);cursor:pointer}
+  #f-reset:hover{background:#eef2f7;color:var(--ink)}
+  #f-reset.on{background:var(--accent-soft);border-color:#f6d8c9;color:var(--accent)}
+  .hint{margin-top:8px;font-size:11px;color:var(--ink-soft);display:flex;gap:6px;align-items:center}
+  .hint kbd{font-family:inherit;background:var(--panel-2);border:1px solid var(--line);
+    border-bottom-width:2px;border-radius:5px;padding:0 5px;font-size:10.5px}
+
+  /* ---------- Legend ---------- */
+  .legend{
+    position:absolute;left:16px;bottom:16px;z-index:1000;
+    background:rgba(255,255,255,.92);backdrop-filter:blur(8px);
+    border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);
+    padding:10px 12px;font-size:11.5px;color:var(--ink-soft);max-width:240px;
+  }
+  .legend .ttl{font-weight:600;color:var(--ink);font-size:11px;text-transform:uppercase;
+    letter-spacing:.6px;margin-bottom:7px}
+  .ramp{display:flex;height:10px;border-radius:6px;overflow:hidden;margin-bottom:4px}
+  .ramp span{flex:1}
+  .ramp-lab{display:flex;justify-content:space-between;font-size:10px}
+  .legend .size-note{margin-top:8px;display:flex;align-items:center;gap:7px}
+  .legend .size-note b{color:var(--ink);font-weight:600}
+
+  /* ---------- Pins ---------- */
+  .pin{transition:transform .12s ease;transform-origin:50% 100%;cursor:pointer;
+    filter:drop-shadow(0 3px 4px rgba(16,36,62,.30))}
+  .pin:hover{transform:scale(1.18)}
+  .pin.selected{transform:scale(1.32)}
+  .pin.selected .ring{opacity:1}
+
+  /* ---------- Leaflet tooltip ---------- */
+  .leaflet-tooltip.resort-tip{
+    background:var(--ink);color:#fff;border:0;border-radius:9px;
+    box-shadow:0 6px 20px rgba(16,36,62,.32);padding:8px 11px;font-size:12.5px;
+    white-space:nowrap;
+  }
+  .leaflet-tooltip.resort-tip:before{border-top-color:var(--ink)}
+  .resort-tip .tip-name{font-weight:700;font-size:13px;letter-spacing:.2px}
+  .resort-tip .tip-loc{opacity:.78;font-size:11.5px;margin-top:1px;
+    display:flex;align-items:center;gap:5px}
+  .resort-tip .tip-flag{font-size:11px}
+
+  /* ---------- Detail panel ---------- */
+  .panel{
+    position:absolute;top:0;right:0;height:100%;width:392px;max-width:92vw;z-index:1200;
+    background:var(--panel);box-shadow:-14px 0 44px rgba(16,36,62,.18);
+    transform:translateX(105%);transition:transform .34s cubic-bezier(.22,1,.36,1);
+    display:flex;flex-direction:column;
+  }
+  .panel.open{transform:translateX(0)}
+  .panel-head{
+    position:relative;color:#fff;padding:22px 22px 18px;
+    background:linear-gradient(155deg,var(--s3),var(--s5));overflow:hidden;
+  }
+  .panel-head .topo{position:absolute;inset:0;opacity:.16;pointer-events:none}
+  .panel-head .rank{
+    display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.16);
+    border:1px solid rgba(255,255,255,.28);border-radius:30px;padding:3px 10px;
+    font-size:11px;font-weight:600;letter-spacing:.3px;margin-bottom:10px;position:relative}
+  .panel-head h2{margin:0;font-size:23px;line-height:1.12;position:relative;letter-spacing:.2px}
+  .panel-head .loc{margin-top:6px;font-size:13px;opacity:.92;position:relative;
+    display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+  .panel-head .pass{margin-top:12px;position:relative;font-size:11.5px;opacity:.9;
+    display:flex;align-items:center;gap:6px}
+  .close{
+    position:absolute;top:16px;right:16px;z-index:2;width:32px;height:32px;border-radius:9px;
+    border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.12);color:#fff;
+    cursor:pointer;font-size:17px;line-height:1;display:flex;align-items:center;justify-content:center}
+  .close:hover{background:rgba(255,255,255,.24)}
+
+  .panel-body{padding:18px 20px 26px;overflow-y:auto;flex:1}
+
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:18px}
+  .stat{background:var(--panel-2);border:1px solid var(--line);border-radius:12px;padding:11px 12px}
+  .stat .k{font-size:10.5px;text-transform:uppercase;letter-spacing:.5px;color:var(--ink-soft);
+    display:flex;align-items:center;gap:5px}
+  .stat .v{font-size:21px;font-weight:700;margin-top:3px;line-height:1}
+  .stat .u{font-size:11.5px;color:var(--ink-soft);font-weight:500;margin-left:2px}
+  .stat.snow{background:var(--accent-soft);border-color:#f6d8c9}
+  .stat.snow .v{color:var(--accent)}
+
+  .section-t{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--ink-soft);
+    font-weight:700;margin:4px 0 9px}
+  .rows{border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:18px}
+  .row{display:flex;justify-content:space-between;align-items:center;gap:14px;
+    padding:11px 13px;font-size:13.5px}
+  .row+.row{border-top:1px solid var(--line)}
+  .row .lab{color:var(--ink-soft);display:flex;align-items:center;gap:8px}
+  .row .val{font-weight:600;text-align:right}
+
+  .weather{
+    border:1px solid var(--line);border-radius:12px;overflow:hidden;
+    background:linear-gradient(160deg,#fbfdff,#eef4fb);margin-bottom:6px;
+    display:flex;flex-direction:column}
+  .wx-item{display:flex;gap:12px;padding:13px 14px;align-items:flex-start}
+  .wx-item+.wx-item{border-top:1px solid var(--line)}
+  .weather .ico{flex:0 0 auto;width:38px;height:38px;border-radius:10px;font-size:18px;
+    background:#fff;border:1px solid var(--line);display:flex;align-items:center;justify-content:center}
+  .weather .wt{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--ink-soft);
+    font-weight:700;margin-bottom:3px}
+  .weather .wd{font-size:13.5px;line-height:1.45}
+
+  .snowbar{margin-top:16px}
+  .snowbar .track{height:9px;border-radius:6px;background:var(--line);overflow:hidden}
+  .snowbar .fill{height:100%;border-radius:6px;
+    background:linear-gradient(90deg,var(--s2),var(--s5))}
+  .snowbar .cap{display:flex;justify-content:space-between;font-size:10.5px;color:var(--ink-soft);margin-top:5px}
+
+  /* visited toggle (in panel header) */
+  .visit-toggle{
+    margin-top:14px;position:relative;display:inline-flex;align-items:center;gap:9px;
+    background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.34);color:#fff;
+    border-radius:30px;padding:6px 15px 6px 8px;font-size:12.5px;font-weight:600;cursor:pointer;
+    transition:background .15s ease,border-color .15s ease}
+  .visit-toggle:hover{background:rgba(255,255,255,.24)}
+  .visit-toggle .vdot{width:18px;height:18px;border-radius:50%;background:rgba(255,255,255,.22);
+    border:1px solid rgba(255,255,255,.65);display:inline-flex;align-items:center;justify-content:center;
+    transition:background .15s ease}
+  .visit-toggle .vdot:after{content:"";color:#13a05a;font-size:12px;font-weight:900;line-height:1}
+  .visit-toggle.on{background:#13a05a;border-color:#3fd584}
+  .visit-toggle.on .vdot{background:#fff}
+  .visit-toggle.on .vdot:after{content:"✓"}
+
+  /* notes */
+  .note{
+    width:100%;min-height:84px;resize:vertical;border:1px solid var(--line);border-radius:12px;
+    padding:11px 12px;font-family:inherit;font-size:13.5px;color:var(--ink);background:var(--panel-2);
+    outline:none;line-height:1.45;margin-bottom:6px}
+  .note::placeholder{color:#aab4c0}
+  .note:focus{border-color:var(--s3);box-shadow:0 0 0 3px rgba(44,102,171,.14);background:#fff}
+  .note-status{font-size:11px;color:var(--ink-soft);opacity:.5;margin-bottom:18px;transition:opacity .2s ease}
+  .approx-note{display:none;font-size:11px;color:var(--accent);background:var(--accent-soft);
+    border:1px solid #f6d8c9;border-radius:8px;padding:6px 10px;margin:-8px 0 16px;line-height:1.35}
+
+  .leaflet-control-zoom a{color:var(--ink)!important}
+  .leaflet-bar{box-shadow:var(--shadow)!important;border:0!important}
+
+  @media (max-width:600px){
+    .panel{width:100%;max-width:100%;height:74%;top:auto;bottom:0;
+      transform:translateY(105%);border-radius:18px 18px 0 0}
+    .panel.open{transform:translateY(0)}
+    .topbar{max-width:calc(100vw - 32px)}
+    .legend{display:none}
+  }
+</style>
+</head>
+<body>
+<div id="map" role="application" aria-label="Map of North American ski resorts"></div>
+
+<!-- Brand + search -->
+<div class="topbar">
+  <div class="brand">
+    <div class="mark" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M3 20h18L14 6l-3 5-2-3-6 12Z" fill="#fff"/><path d="M11 11l1.6 2.4 1.4-2.2" stroke="rgba(20,33,107,.55)" stroke-width="1.2" fill="none"/></svg>
+    </div>
+    <div>
+      <h1>Peak Finder</h1>
+      <p>North American ski resort explorer · <span id="count">122</span> resorts</p>
+    </div>
+  </div>
+  <div class="search">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="#10243e" stroke-width="2"/><path d="m20 20-3.5-3.5" stroke="#10243e" stroke-width="2" stroke-linecap="round"/></svg>
+    <input id="search" list="resortList" placeholder="Search a resort…" autocomplete="off" aria-label="Search resorts" />
+    <datalist id="resortList"></datalist>
+  </div>
+  <div class="filters">
+    <div class="filt-row">
+      <select id="f-state" class="filt" aria-label="Filter by state or province"><option value="">All states / provinces</option></select>
+      <select id="f-pass" class="filt" aria-label="Filter by pass">
+        <option value="">Any pass</option>
+        <option value="Epic">Epic Pass</option>
+        <option value="Ikon">Ikon Pass</option>
+        <option value="Mountain Collective">Mountain Collective</option>
+        <option value="Indy">Indy Pass</option>
+        <option value="Powder Alliance">Powder Alliance</option>
+        <option value="Power Pass">Power Pass</option>
+        <option value="Cali Pass">Cali Pass</option>
+        <option value="Freedom Pass">Freedom Pass</option>
+        <option value="__indep">Independent / none</option>
+      </select>
+    </div>
+    <div class="filt-row">
+      <select id="f-acres" class="filt" aria-label="Filter by skiable acres">
+        <option value="0">Any acreage</option>
+        <option value="500">500+ acres</option>
+        <option value="1500">1,500+ acres</option>
+        <option value="3000">3,000+ acres</option>
+        <option value="5000">5,000+ acres</option>
+      </select>
+      <select id="f-snow" class="filt" aria-label="Filter by average annual snowfall">
+        <option value="0">Any snowfall</option>
+        <option value="200">200&quot;+ snow</option>
+        <option value="300">300&quot;+ snow</option>
+        <option value="400">400&quot;+ snow</option>
+        <option value="500">500&quot;+ snow</option>
+      </select>
+    </div>
+    <div class="filt-foot">
+      <span id="f-count"></span>
+      <button id="f-reset" type="button">Reset filters</button>
+    </div>
+  </div>
+  <div class="hint"><span>Hover a peak for a quick look · click for full stats ·</span><kbd>Esc</kbd></div>
+</div>
+
+<!-- Legend -->
+<div class="legend">
+  <div class="ttl">Avg. annual snowfall</div>
+  <div class="ramp">
+    <span style="background:var(--s1)"></span><span style="background:var(--s2)"></span>
+    <span style="background:var(--s3)"></span><span style="background:var(--s4)"></span>
+    <span style="background:var(--s5)"></span>
+  </div>
+  <div class="ramp-lab"><span>&lt;200&quot;</span><span>300&quot;</span><span>400&quot;</span><span>500&quot;+</span></div>
+  <div class="size-note">
+    <svg width="34" height="16" viewBox="0 0 34 16"><circle cx="7" cy="9" r="4" fill="#8aa0b4"/><circle cx="22" cy="8" r="6.5" fill="#8aa0b4"/></svg>
+    <span>Pin size ≈ <b>skiable acres</b></span>
+  </div>
+  <div class="size-note">
+    <svg width="34" height="16" viewBox="0 0 34 16"><circle cx="14" cy="8" r="6.5" fill="#13a05a"/></svg>
+    <span>Green pin = <b>you've skied here</b></span>
+  </div>
+  <div class="size-note" id="legend-amber">
+    <svg width="34" height="16" viewBox="0 0 34 16"><circle cx="14" cy="8" r="6.5" fill="#c98a3a"/></svg>
+    <span>Amber pin = <b>added, stats pending</b></span>
+  </div>
+</div>
+
+<!-- Detail panel -->
+<aside class="panel" id="panel" aria-hidden="true" aria-label="Resort details">
+  <div class="panel-head">
+    <svg class="topo" viewBox="0 0 400 200" preserveAspectRatio="none" aria-hidden="true">
+      <g fill="none" stroke="#fff" stroke-width="1">
+        <path d="M0 150 Q100 90 200 130 T400 110"/><path d="M0 170 Q100 120 200 150 T400 140"/>
+        <path d="M0 130 Q120 70 220 110 T400 80"/><path d="M0 110 Q120 50 240 90 T400 60"/>
+      </g>
+    </svg>
+    <button class="close" id="closeBtn" aria-label="Close details">✕</button>
+    <span class="rank" id="p-rank"></span>
+    <h2 id="p-name"></h2>
+    <div class="loc" id="p-loc"></div>
+    <div class="pass" id="p-pass"></div>
+    <button class="visit-toggle" id="p-visit" type="button" aria-pressed="false">
+      <span class="vdot" aria-hidden="true"></span><span id="p-visit-label">Mark as visited</span>
+    </button>
+  </div>
+  <div class="panel-body">
+    <div class="stats" id="p-stats"></div>
+    <div class="approx-note" id="p-approx">≈ Some figures are approximate — limited public data, cross-checked across sources.</div>
+
+    <div class="section-t">Location</div>
+    <div class="rows" id="p-location"></div>
+
+    <div class="section-t">Visibility &amp; cold spells</div>
+    <div class="weather">
+      <div class="wx-item">
+        <div class="ico">👁️</div>
+        <div>
+          <div class="wt">Visibility</div>
+          <div class="wd" id="p-vis"></div>
+        </div>
+      </div>
+      <div class="wx-item">
+        <div class="ico" id="p-cold-ico">🌡️</div>
+        <div>
+          <div class="wt">Extreme cold spells</div>
+          <div class="wd" id="p-cold"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-t" style="margin-top:18px">My notes · runs I like</div>
+    <textarea class="note" id="p-note" placeholder="Jot down favorite runs, lines, or tips — e.g. 'Outback glades, North Bowl on a powder day, lunch at the mid-mountain lodge…'"></textarea>
+    <div class="note-status" id="p-note-status">Saved automatically to this browser</div>
+
+    <div class="snowbar">
+      <div class="track"><div class="fill" id="p-snowfill"></div></div>
+      <div class="cap"><span id="p-snowcap"></span><span>vs. 600&quot; (continent's deepest)</span></div>
+    </div>
+  </div>
+</aside>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+/* ============================================================================
+   DATA — 122 North American resorts.
+   Fields from the source CSV: name, state/province, country, nearest town,
+   trail count, vertical drop, skiable acres, lift-served acres, lifts,
+   top/base elevation, overall rank, pass affiliation.
+   Fields added via research (web search + documented climate/geography):
+   lat/lng, average annual snowfall (inches), nearest 100k+ city, weather.
+   Keys: n name, lat, lng, s state/prov, c country, t town, mc major city,
+   tr trails, v vertical(ft), sn snowfall(in|null), a acres, ls liftServed,
+   lf lifts, tp topElev, bs baseElev, rk rank, p pass, w weather.
+============================================================================ */
+const RESORTS = [
+{n:"Whistler Blackcomb",lat:50.1163,lng:-122.9574,s:"British Columbia",c:"Canada",t:"Whistler",mc:"Vancouver (2.5 hrs)",tr:240,v:5280,sn:458,a:8171,ls:7338,lf:37,tp:7494,bs:2214,rk:82,p:"Epic Pass",w:"Coastal storms drop deep, heavy snow up high; frequently overcast, with rain possible down at the base."},
+{n:"Alta",lat:40.5884,lng:-111.6386,s:"Utah",c:"USA",t:"Alta",mc:"Salt Lake City (45 min)",tr:119,v:2538,sn:546,a:2200,ls:1700,lf:11,tp:11068,bs:8530,rk:80,p:"Ikon (excl. base), Mountain Collective",w:"Cold, dry 'champagne powder'; relentless storm cycles that clear to brilliant bluebird skies."},
+{n:"Jackson Hole",lat:43.5875,lng:-110.8279,s:"Wyoming",c:"USA",t:"Teton Village",mc:"Salt Lake City (5 hrs)",tr:133,v:4139,sn:430,a:2130,ls:1980,lf:13,tp:10450,bs:6311,rk:80,p:"Ikon (excl. base), Mountain Collective",w:"Cold and frequently stormy; bitter temperatures, valley inversions and fog, with big dumps off the Tetons."},
+{n:"Snowbird",lat:40.5810,lng:-111.6566,s:"Utah",c:"USA",t:"Snowbird",mc:"Salt Lake City (40 min)",tr:169,v:3240,sn:500,a:2500,ls:2150,lf:13,tp:11000,bs:7760,rk:79,p:"Ikon, Mountain Collective",w:"Cold, dry powder with relentless storms; socks in during cycles, then clears to sunny ridgelines."},
+{n:"Banff Sunshine Village",lat:51.0780,lng:-115.7782,s:"Alberta",c:"Canada",t:"Banff",mc:"Calgary (1.5 hrs)",tr:137,v:3514,sn:360,a:2350,ls:1975,lf:12,tp:8974,bs:5460,rk:78,p:"Ikon, Mountain Collective",w:"High, cold, and dry Rockies snow; frequent sun broken by quick storms, with stiff wind up top."},
+{n:"Vail",lat:39.6061,lng:-106.3550,s:"Colorado",c:"USA",t:"Vail",mc:"Denver (2.5 hrs)",tr:195,v:3450,sn:354,a:5317,ls:5317,lf:31,tp:11570,bs:8120,rk:78,p:"Epic Pass",w:"Cold, dry, and high; abundant sunshine between fast-moving storms that feed the famous Back Bowls."},
+{n:"Snowmass",lat:39.2084,lng:-106.9490,s:"Colorado",c:"USA",t:"Snowmass Village",mc:"Denver (4 hrs)",tr:98,v:4406,sn:300,a:3339,ls:3000,lf:16,tp:12510,bs:8104,rk:78,p:"Ikon, Mountain Collective",w:"Sunny, high-altitude climate; light, dry snow and frequent bluebird days."},
+{n:"Telluride",lat:37.9375,lng:-107.8123,s:"Colorado",c:"USA",t:"Telluride",mc:"Albuquerque (6 hrs)",tr:148,v:4450,sn:276,a:2016,ls:1746,lf:17,tp:13150,bs:8700,rk:77,p:"Epic Pass (full only)",w:"Sunny San Juans; cold, dry, light snow with deep-blue skies between storms."},
+{n:"Snowbasin",lat:41.2160,lng:-111.8569,s:"Utah",c:"USA",t:"Huntsville",mc:"Salt Lake City (1 hr)",tr:107,v:2959,sn:300,a:2170,ls:2100,lf:12,tp:9350,bs:6391,rk:76,p:"Ikon (excl. base), Mountain Collective",w:"Cold and dry; frequent powder days with plenty of sun and shelter from the wind."},
+{n:"Beaver Creek",lat:39.6042,lng:-106.5165,s:"Colorado",c:"USA",t:"Beaver Creek",mc:"Denver (2.5 hrs)",tr:167,v:3340,sn:325,a:2082,ls:2082,lf:24,tp:11440,bs:8100,rk:76,p:"Epic Pass",w:"Cold, dry, and sunny; light Colorado powder over impeccably groomed, mild mornings."},
+{n:"Lake Louise",lat:51.4419,lng:-116.1773,s:"Alberta",c:"Canada",t:"Lake Louise",mc:"Calgary (2 hrs)",tr:164,v:3250,sn:180,a:3000,ls:2945,lf:11,tp:8650,bs:5400,rk:75,p:"Ikon, Mountain Collective",w:"Very cold, dry continental Rockies; light snow, frequent sun, and brutal Arctic cold snaps."},
+{n:"Alyeska",lat:60.9700,lng:-149.0900,s:"Alaska",c:"USA",t:"Girdwood",mc:"Anchorage (45 min)",tr:76,v:3200,sn:650,a:1237,ls:852,lf:9,tp:3939,bs:739,rk:75,p:"Ikon Pass",w:"Maritime-Arctic; enormous heavy snowfall, frequent storms, and very short winter daylight."},
+{n:"Big Sky",lat:45.2856,lng:-111.4010,s:"Montana",c:"USA",t:"Big Sky",mc:"Bozeman (1.25 hrs)",tr:300,v:4350,sn:300,a:5850,ls:5380,lf:37,tp:11166,bs:6816,rk:73,p:"Ikon, Mountain Collective",w:"Cold and dry; consistent light snow with high-altitude sun and the occasional Arctic blast."},
+{n:"Revelstoke",lat:50.9580,lng:-118.1637,s:"British Columbia",c:"Canada",t:"Revelstoke",mc:"Kelowna (2.5 hrs)",tr:75,v:6030,sn:367,a:3121,ls:3050,lf:6,tp:7710,bs:1680,rk:73,p:"Ikon, Mountain Collective",w:"Deep, moist interior snow; frequently socked-in and snowing, with low cloud and 'snow ghosts'."},
+{n:"Arapahoe Basin",lat:39.6425,lng:-105.8719,s:"Colorado",c:"USA",t:"Dillon",mc:"Denver (2 hrs)",tr:147,v:2530,sn:350,a:1428,ls:1015,lf:9,tp:13050,bs:10520,rk:73,p:"Ikon, Mountain Collective",w:"High, cold, and exposed; snow lingers into summer, with wind and intense alpine sun."},
+{n:"Breckenridge",lat:39.4817,lng:-106.0670,s:"Colorado",c:"USA",t:"Breckenridge",mc:"Denver (2.5 hrs)",tr:187,v:3398,sn:300,a:2908,ls:2554,lf:34,tp:12998,bs:9600,rk:73,p:"Epic Pass",w:"Cold, dry, and very high; frequent sun, light snow, and thin-air chill above treeline."},
+{n:"Copper",lat:39.5022,lng:-106.1517,s:"Colorado",c:"USA",t:"Copper",mc:"Denver (2 hrs)",tr:140,v:2738,sn:305,a:2507,ls:2375,lf:24,tp:12441,bs:9703,rk:73,p:"Ikon Pass",w:"Cold, dry, and high; light Colorado powder with abundant sunshine."},
+{n:"Aspen Highlands",lat:39.1817,lng:-106.8556,s:"Colorado",c:"USA",t:"Aspen",mc:"Denver (4 hrs)",tr:118,v:4352,sn:300,a:1040,ls:840,lf:5,tp:12392,bs:8040,rk:72,p:"Ikon, Mountain Collective",w:"Sunny and dry; cold, light snow with frequent bluebird afternoons over steep ridgelines."},
+{n:"Keystone",lat:39.6050,lng:-105.9437,s:"Colorado",c:"USA",t:"Keystone",mc:"Denver (2 hrs)",tr:128,v:3128,sn:230,a:3148,ls:1909,lf:20,tp:12408,bs:9280,rk:72,p:"Epic Pass",w:"Cold, dry, and sunny; light snow and crisp groomer mornings, big snowmaking backstop."},
+{n:"Winter Park",lat:39.8868,lng:-105.7625,s:"Colorado",c:"USA",t:"Winter Park",mc:"Denver (2 hrs)",tr:166,v:3060,sn:327,a:3081,ls:2682,lf:23,tp:12060,bs:9000,rk:72,p:"Ikon Pass",w:"Cold and snowy for Colorado; frequent storms off the Divide, then bluebird, with wind on the high bowls."},
+{n:"Mammoth",lat:37.6308,lng:-119.0326,s:"California",c:"USA",t:"Mammoth Lakes",mc:"Los Angeles (5.5 hrs)",tr:150,v:3100,sn:400,a:3080,ls:2945,lf:25,tp:11053,bs:7953,rk:72,p:"Ikon Pass",w:"Sunny and high; long bluebird spells punctuated by huge, moisture-rich Pacific storms."},
+{n:"Palisades Tahoe",lat:39.1969,lng:-120.2357,s:"California",c:"USA",t:"Olympic Valley",mc:"Reno (1 hr)",tr:270,v:2850,sn:400,a:4030,ls:3080,lf:42,tp:9050,bs:6200,rk:72,p:"Ikon Pass",w:"Bright Sierra sun broken by massive, wet 'Sierra cement' storms that can close the road for days."},
+{n:"Sun Valley",lat:43.6710,lng:-114.3680,s:"Idaho",c:"USA",t:"Ketchum",mc:"Boise (3 hrs)",tr:100,v:3400,sn:200,a:2245,ls:2245,lf:12,tp:9150,bs:5750,rk:72,p:"Ikon (excl. base), Mountain Collective",w:"Sunny, dry high-desert; reliably bluebird with lighter, drier snowfall and excellent snowmaking."},
+{n:"Grand Targhee",lat:43.7866,lng:-110.9569,s:"Wyoming",c:"USA",t:"Alta",mc:"Salt Lake City (4.5 hrs)",tr:97,v:2270,sn:466,a:1715,ls:1580,lf:6,tp:9920,bs:7650,rk:71,p:"Mountain Collective",w:"A storm magnet on the Tetons' west slope; frequently socked-in and snowing, with deep powder."},
+{n:"Steamboat",lat:40.4572,lng:-106.8045,s:"Colorado",c:"USA",t:"Steamboat Springs",mc:"Denver (3.5 hrs)",tr:182,v:3668,sn:368,a:3400,ls:3049,lf:23,tp:10568,bs:6900,rk:71,p:"Ikon Pass",w:"Famous dry 'Champagne Powder'; frequent snow with cold, often cloudy storm cycles."},
+{n:"Big White",lat:49.7158,lng:-118.9266,s:"British Columbia",c:"Canada",t:"Kelowna",mc:"Kelowna (1 hr)",tr:119,v:2656,sn:295,a:2650,ls:2630,lf:16,tp:7606,bs:4950,rk:71,p:"Indy Pass",w:"Cold interior snow; dry powder with frequent low cloud, fog, and rime-coated 'snow ghosts'."},
+{n:"Marmot Basin",lat:52.8000,lng:-118.0814,s:"Alberta",c:"Canada",t:"Jasper",mc:"Edmonton (4.5 hrs)",tr:91,v:3000,sn:160,a:1142,ls:924,lf:7,tp:8570,bs:5570,rk:71,p:"Mountain Collective",w:"Cold, dry, and high in Jasper; light snow, frequent sun, and sharp Arctic cold."},
+{n:"Kicking Horse",lat:51.2980,lng:-117.0480,s:"British Columbia",c:"Canada",t:"Golden",mc:"Calgary (3 hrs)",tr:125,v:4318,sn:290,a:1525,ls:1165,lf:5,tp:8218,bs:3900,rk:70,p:"Epic Pass (full only)",w:"Cold, dry interior powder; steep and high, often cloudy during storm cycles, then sun."},
+{n:"Whitefish",lat:48.4839,lng:-114.3530,s:"Montana",c:"USA",t:"Whitefish",mc:"Kalispell (30 min)",tr:113,v:2353,sn:300,a:2295,ls:2295,lf:15,tp:6817,bs:4464,rk:70,p:"None",w:"Moist inland air; frequent low cloud, fog and rime, with steady, heavy snow."},
+{n:"Deer Valley",lat:40.6374,lng:-111.4783,s:"Utah",c:"USA",t:"Park City",mc:"Salt Lake City (50 min)",tr:110,v:3000,sn:300,a:2026,ls:1937,lf:21,tp:9570,bs:6570,rk:70,p:"Ikon Pass (excl. base)",w:"Dry and sunny; light Wasatch powder over groomed, bluebird mornings."},
+{n:"Crested Butte",lat:38.8991,lng:-106.9650,s:"Colorado",c:"USA",t:"Crested Butte",mc:"Denver (5 hrs)",tr:121,v:3062,sn:234,a:1547,ls:1247,lf:15,tp:12162,bs:9100,rk:70,p:"Epic Pass",w:"Cold and snowy in its high valley; frequent storms with abundant sun between them."},
+{n:"Park City",lat:40.6514,lng:-111.5080,s:"Utah",c:"USA",t:"Park City",mc:"Salt Lake City (45 min)",tr:341,v:3226,sn:355,a:7300,ls:6550,lf:44,tp:10026,bs:6800,rk:69,p:"Epic Pass",w:"Dry, sunny mountain-desert; light snow and lots of bluebird days across a vast footprint."},
+{n:"Panorama",lat:50.4606,lng:-116.2406,s:"British Columbia",c:"Canada",t:"Panorama",mc:"Calgary (3.5 hrs)",tr:135,v:4265,sn:200,a:2975,ls:2485,lf:10,tp:8038,bs:3773,rk:69,p:"Ikon, Mountain Collective",w:"Cold, dry Purcell snow; light powder with frequent sun, sheltered and calm."},
+{n:"Schweitzer",lat:48.3675,lng:-116.6230,s:"Idaho",c:"USA",t:"Sandpoint",mc:"Spokane (1.5 hrs)",tr:92,v:2429,sn:300,a:2125,ls:2125,lf:10,tp:6389,bs:3960,rk:69,p:"Ikon Pass",w:"Moist inland-maritime; frequent low cloud and fog with steady, heavy snow over Lake Pend Oreille."},
+{n:"Mount Bachelor",lat:43.9793,lng:-121.6884,s:"Oregon",c:"USA",t:"Bend",mc:"Bend (45 min)",tr:101,v:3365,sn:462,a:4232,ls:3590,lf:11,tp:9065,bs:5700,rk:69,p:"Ikon Pass",w:"Maritime Cascade snow; deep and heavy, frequently windy and socked-in on the exposed summit."},
+{n:"Heavenly",lat:38.9353,lng:-119.9400,s:"California",c:"USA",t:"South Lake Tahoe",mc:"Reno (1.25 hrs)",tr:97,v:3475,sn:360,a:2710,ls:2710,lf:28,tp:10040,bs:6565,rk:69,p:"Epic Pass",w:"Sunny Tahoe skies with lake views; big, wet storms then long bluebird spells."},
+{n:"Sun Peaks",lat:50.8847,lng:-119.8890,s:"British Columbia",c:"Canada",t:"Sun Peaks",mc:"Kamloops (45 min)",tr:138,v:2894,sn:220,a:4270,ls:4046,lf:13,tp:6824,bs:3930,rk:68,p:"Ikon, Mountain Collective",w:"Cold, dry interior powder; frequent sun with calm, light-snow days."},
+{n:"Kirkwood",lat:38.6847,lng:-120.0654,s:"California",c:"USA",t:"Kirkwood",mc:"Reno (1.75 hrs)",tr:86,v:2000,sn:350,a:2170,ls:1880,lf:15,tp:9800,bs:7800,rk:68,p:"Epic Pass",w:"A Sierra snow magnet; huge, wet dumps then brilliant high-altitude sun."},
+{n:"Aspen Mountain",lat:39.1869,lng:-106.8181,s:"Colorado",c:"USA",t:"Aspen",mc:"Denver (4 hrs)",tr:76,v:3267,sn:300,a:828,ls:828,lf:8,tp:11212,bs:7945,rk:68,p:"Ikon, Mountain Collective",w:"Sunny and dry; cold, light snow with frequent clear afternoons over steep terrain."},
+{n:"Powder Mountain",lat:41.3800,lng:-111.7800,s:"Utah",c:"USA",t:"Eden",mc:"Salt Lake City (1.25 hrs)",tr:154,v:3346,sn:500,a:5200,ls:2900,lf:9,tp:9422,bs:6076,rk:67,p:"Indy Pass",w:"Cold, dry, and prolific; deep light powder with frequent sun and famously few crowds."},
+{n:"Solitude",lat:40.6199,lng:-111.5919,s:"Utah",c:"USA",t:"Solitude",mc:"Salt Lake City (45 min)",tr:82,v:2494,sn:437,a:1200,ls:918,lf:9,tp:10488,bs:7994,rk:67,p:"Ikon Pass",w:"Cold, dry Cottonwood powder; relentless storms clearing to quiet bluebird."},
+{n:"Brighton",lat:40.5977,lng:-111.5836,s:"Utah",c:"USA",t:"Brighton",mc:"Salt Lake City (50 min)",tr:66,v:1995,sn:504,a:890,ls:856,lf:6,tp:10750,bs:8755,rk:67,p:"Ikon Pass",w:"Cold, dry 'greatest snow on earth'; frequent storms and light, deep powder."},
+{n:"Wolf Creek",lat:37.4722,lng:-106.7933,s:"Colorado",c:"USA",t:"Pagosa Springs",mc:"Santa Fe (3 hrs)",tr:77,v:1604,sn:430,a:1455,ls:1360,lf:10,tp:11904,bs:10300,rk:66,p:"None",w:"A pass-top storm magnet — the snowiest spot in Colorado; often cold and overcast with relentless snow."},
+{n:"Silver Star",lat:50.3608,lng:-119.0617,s:"British Columbia",c:"Canada",t:"Silver Star Mountain",mc:"Kelowna (1 hr)",tr:132,v:2500,sn:275,a:3007,ls:2972,lf:12,tp:6280,bs:3780,rk:66,p:"None",w:"Cold, dry interior snow; frequent low cloud, fog and rime with reliable powder."},
+{n:"Red Mountain",lat:49.1031,lng:-117.8253,s:"British Columbia",c:"Canada",t:"Rossland",mc:"Spokane (3 hrs)",tr:119,v:2919,sn:300,a:2700,ls:2460,lf:8,tp:6807,bs:3888,rk:66,p:"Ikon Pass",w:"Deep, dry interior snow; steep and often cloudy, with frequent storm cycles."},
+{n:"Taos",lat:36.5957,lng:-105.4547,s:"New Mexico",c:"USA",t:"Taos Ski Valley",mc:"Albuquerque (3 hrs)",tr:110,v:3131,sn:305,a:1183,ls:1038,lf:14,tp:12481,bs:9350,rk:66,p:"Ikon, Mountain Collective",w:"Sunny high-desert; cold, dry, light snow under deep-blue New Mexico skies."},
+{n:"Crystal",lat:46.9282,lng:-121.4747,s:"Washington",c:"USA",t:"Crystal Mountain",mc:"Seattle (2 hrs)",tr:85,v:3100,sn:486,a:2300,ls:1835,lf:11,tp:7012,bs:3912,rk:66,p:"Ikon Pass",w:"Maritime Cascade climate; heavy, moist snow with frequent cloud, fog and wind, Mt. Rainier looming."},
+{n:"Sierra-at-Tahoe",lat:38.7997,lng:-120.0808,s:"California",c:"USA",t:"Twin Bridges",mc:"Reno (1.75 hrs)",tr:47,v:2212,sn:480,a:1548,ls:1548,lf:14,tp:8852,bs:6640,rk:66,p:"Ikon Pass, Powder Alliance",w:"Sheltered Sierra snow magnet; big, wet storms then sunny, mild afternoons in the trees."},
+{n:"Mount Baker",lat:48.8573,lng:-121.6690,s:"Washington",c:"USA",t:"Deming",mc:"Vancouver (2.5 hrs)",tr:31,v:1500,sn:641,a:650,ls:650,lf:10,tp:5000,bs:3500,rk:65,p:"None",w:"The world snowfall record-holder; relentless heavy, wet maritime storms and frequent fog."},
+{n:"Northstar",lat:39.2746,lng:-120.1211,s:"California",c:"USA",t:"Truckee",mc:"Reno (1 hr)",tr:100,v:2280,sn:350,a:2810,ls:2810,lf:20,tp:8610,bs:6330,rk:65,p:"Epic Pass",w:"Sheltered, tree-lined Tahoe snow; sunny between storms, with less wind than its neighbors."},
+{n:"Fernie",lat:49.4628,lng:-115.0850,s:"British Columbia",c:"Canada",t:"Fernie",mc:"Calgary (3 hrs)",tr:142,v:3550,sn:360,a:2065,ls:2065,lf:10,tp:7000,bs:3450,rk:64,p:"Epic Pass (full only)",w:"Deep, dry powder in a snowy pocket; frequent storms and low cloud, then sun on the bowls."},
+{n:"Loveland",lat:39.6800,lng:-105.8978,s:"Colorado",c:"USA",t:"Dillon",mc:"Denver (1.75 hrs)",tr:94,v:2210,sn:422,a:1800,ls:1500,lf:10,tp:13010,bs:10800,rk:64,p:"Powder Alliance",w:"High and cold atop the Divide; frequent snow, fierce wind, and intense alpine sun."},
+{n:"Purgatory",lat:37.6300,lng:-107.8140,s:"Colorado",c:"USA",t:"Durango",mc:"Albuquerque (4 hrs)",tr:105,v:2029,sn:260,a:1600,ls:1590,lf:12,tp:10822,bs:8793,rk:64,p:"Power Pass",w:"Sunny southern Colorado; cold, dry, light snow with frequent bluebird skies."},
+{n:"Castle Mountain",lat:49.3300,lng:-114.4000,s:"Alberta",c:"Canada",t:"Pincher Creek",mc:"Calgary (2.5 hrs)",tr:95,v:2854,sn:354,a:1800,ls:1195,lf:6,tp:7529,bs:4675,rk:63,p:"Indy Pass, Powder Alliance",w:"Cold, dry, and uncrowded; frequent powder with biting wind and Arctic cold."},
+{n:"Bear Valley",lat:38.4847,lng:-120.0420,s:"California",c:"USA",t:"Bear Valley",mc:"Stockton (2 hrs)",tr:122,v:1900,sn:359,a:1329,ls:760,lf:9,tp:8495,bs:6595,rk:63,p:"Cali Pass, Powder Alliance",w:"Sunny Sierra climate with big, wet storms; mild between systems."},
+{n:"Sugar Bowl",lat:39.3025,lng:-120.3344,s:"California",c:"USA",t:"Norden",mc:"Reno (1 hr)",tr:103,v:1500,sn:500,a:1040,ls:1012,lf:12,tp:8383,bs:6883,rk:63,p:"None",w:"Right on Donner Pass — a Sierra storm magnet; deep, wet snow then bright sun."},
+{n:"Mount Rose",lat:39.3289,lng:-119.8847,s:"Nevada",c:"USA",t:"Reno",mc:"Reno (35 min)",tr:66,v:1800,sn:350,a:815,ls:780,lf:8,tp:9700,bs:7900,rk:63,p:"None",w:"High and dry for Tahoe; cold, lighter snow with frequent sun and sweeping basin views."},
+{n:"Sundance",lat:40.3924,lng:-111.5786,s:"Utah",c:"USA",t:"Sundance",mc:"Salt Lake City (1 hr)",tr:72,v:2150,sn:320,a:500,ls:500,lf:6,tp:8250,bs:6100,rk:63,p:"None",w:"Cold, dry Wasatch snow on Mount Timpanogos; light powder, frequent sun, sheltered calm."},
+{n:"Mission Ridge",lat:47.2933,lng:-120.3992,s:"Washington",c:"USA",t:"Wenatchee",mc:"Wenatchee (30 min)",tr:70,v:2250,sn:200,a:1040,ls:903,lf:4,tp:6820,bs:4570,rk:62,p:"Indy Pass, Powder Alliance",w:"East-Cascade dry side; lighter, drier snow and far more sun than the western slope."},
+{n:"Mount Hood Meadows",lat:45.3311,lng:-121.6650,s:"Oregon",c:"USA",t:"Mt Hood",mc:"Portland (1.5 hrs)",tr:85,v:4477,sn:430,a:2150,ls:1867,lf:11,tp:9000,bs:4523,rk:61,p:"Indy Pass",w:"Maritime Cascade snow; deep and heavy, frequently foggy, windy and socked-in."},
+{n:"White Pass",lat:46.6376,lng:-121.3914,s:"Washington",c:"USA",t:"Naches",mc:"Yakima (1.5 hrs)",tr:42,v:2000,sn:400,a:1177,ls:1141,lf:5,tp:6500,bs:4500,rk:61,p:"Indy Pass, Powder Alliance",w:"Cascade-crest snow; heavy and frequent with low cloud and fog, drier toward the east."},
+{n:"Brian Head",lat:37.7022,lng:-112.8497,s:"Utah",c:"USA",t:"Brian Head",mc:"Las Vegas (3 hrs)",tr:71,v:1320,sn:360,a:650,ls:650,lf:8,tp:10920,bs:9600,rk:61,p:"Power Pass",w:"High southern-Utah desert; cold, dry, surprisingly deep snow under frequent sun."},
+{n:"Killington",lat:43.6045,lng:-72.8201,s:"Vermont",c:"USA",t:"Killington",mc:"Boston (3 hrs)",tr:155,v:3050,sn:240,a:1509,ls:1508,lf:22,tp:4241,bs:1191,rk:61,p:"Ikon Pass",w:"Cold and variable New England; snow, wind and freeze-thaw, backed by enormous snowmaking ('The Beast')."},
+{n:"Tremblant",lat:46.2095,lng:-74.5849,s:"Quebec",c:"Canada",t:"Mont-Tremblant",mc:"Montreal (1.5 hrs)",tr:102,v:2116,sn:150,a:755,ls:755,lf:14,tp:2871,bs:755,rk:61,p:"Ikon Pass",w:"Bitterly cold Laurentian winters; frequent snow, sharp wind-chill, and reliable snowmaking."},
+{n:"Stowe",lat:44.5303,lng:-72.7814,s:"Vermont",c:"USA",t:"Stowe",mc:"Montreal (2.5 hrs)",tr:116,v:2360,sn:333,a:485,ls:485,lf:12,tp:3625,bs:1265,rk:61,p:"Epic Pass",w:"Cold and snowy on Mansfield's flanks; frequent clouds, wind, and deep snow up high."},
+{n:"49 Degrees North",lat:48.3022,lng:-117.5667,s:"Washington",c:"USA",t:"Chewelah",mc:"Spokane (1.5 hrs)",tr:88,v:1871,sn:300,a:1308,ls:1308,lf:7,tp:5774,bs:3903,rk:60,p:"Indy Pass",w:"Inland-Northwest snow; frequent low cloud and fog with steady, light-to-moderate snow."},
+{n:"Kimberley",lat:49.6814,lng:-116.0517,s:"British Columbia",c:"Canada",t:"Kimberley",mc:"Calgary (4.5 hrs)",tr:80,v:2465,sn:160,a:1300,ls:1300,lf:5,tp:6500,bs:4035,rk:60,p:"Epic Pass (full only)",w:"Cold, dry, and sunny Purcell snow; light powder with calm, clear days."},
+{n:"Snow King",lat:43.4647,lng:-110.7616,s:"Wyoming",c:"USA",t:"Jackson",mc:"Salt Lake City (5 hrs)",tr:34,v:1571,sn:240,a:330,ls:330,lf:4,tp:7808,bs:6237,rk:60,p:"Indy Pass, Powder Alliance",w:"Cold and frequently stormy; an in-town hill with valley inversions and bitter cold snaps."},
+{n:"Mount Norquay",lat:51.2086,lng:-115.5950,s:"Alberta",c:"Canada",t:"Banff",mc:"Calgary (1.5 hrs)",tr:78,v:1650,sn:120,a:190,ls:184,lf:6,tp:7150,bs:5500,rk:59,p:"Ikon Pass",w:"Cold, dry, and high; light snow, frequent sun, exposed to wind and warm chinooks."},
+{n:"Stevens Pass",lat:47.7448,lng:-121.0890,s:"Washington",c:"USA",t:"Skykomish",mc:"Seattle (2 hrs)",tr:52,v:2024,sn:460,a:1125,ls:1055,lf:10,tp:5845,bs:3821,rk:59,p:"Epic Pass",w:"Cascade-crest maritime snow; heavy and frequent with low cloud, fog and wind."},
+{n:"Jay Peak",lat:44.9374,lng:-72.5266,s:"Vermont",c:"USA",t:"Jay",mc:"Montreal (2 hrs)",tr:81,v:2153,sn:347,a:385,ls:385,lf:9,tp:3968,bs:1815,rk:59,p:"Indy Pass",w:"The 'Jay Cloud' wrings out the East's deepest snow; frequently overcast and snowing."},
+{n:"China Peak",lat:37.2353,lng:-119.1556,s:"California",c:"USA",t:"Lakeshore",mc:"Fresno (1.5 hrs)",tr:54,v:1679,sn:300,a:665,ls:610,lf:6,tp:8709,bs:7030,rk:59,p:"Cali Pass, Powder Alliance",w:"Southern-Sierra sun with big, wet Pacific storms; mild between systems."},
+{n:"Sugarbush",lat:44.1358,lng:-72.8939,s:"Vermont",c:"USA",t:"Warren",mc:"Montreal (3 hrs)",tr:111,v:2600,sn:267,a:581,ls:581,lf:16,tp:4083,bs:1483,rk:59,p:"Ikon Pass",w:"Cold and snowy in the Greens; frequent clouds and wind with solid natural snow."},
+{n:"Buttermilk",lat:39.2050,lng:-106.8608,s:"Colorado",c:"USA",t:"Aspen",mc:"Denver (4 hrs)",tr:44,v:2030,sn:200,a:470,ls:470,lf:4,tp:9900,bs:7870,rk:58,p:"Ikon, Mountain Collective",w:"Sunny and gentle; cold, dry, light snow with frequent bluebird skies."},
+{n:"Timberline Lodge",lat:45.3309,lng:-121.7110,s:"Oregon",c:"USA",t:"Government Camp",mc:"Portland (1.5 hrs)",tr:41,v:4540,sn:551,a:1135,ls:825,lf:8,tp:8540,bs:4000,rk:58,p:"Powder Alliance",w:"High on Mount Hood; deep, heavy maritime snow, frequent fog and wind, with summer glacier skiing."},
+{n:"Nakiska",lat:50.9419,lng:-115.1656,s:"Alberta",c:"Canada",t:"Kananaskis",mc:"Calgary (1 hr)",tr:71,v:2412,sn:120,a:663,ls:652,lf:4,tp:7415,bs:5003,rk:58,p:"Epic Pass (full only)",w:"Cold, dry, and chinook-prone; light snow, big snowmaking, frequent wind and sun."},
+{n:"Sugarloaf",lat:45.0317,lng:-70.3131,s:"Maine",c:"USA",t:"Carrabassett Valley",mc:"Boston (4 hrs)",tr:162,v:2820,sn:200,a:1360,ls:1040,lf:12,tp:4237,bs:1417,rk:58,p:"Ikon, Mountain Collective",w:"Cold, windy western-Maine high country; frequent snow and brutal above-treeline chill."},
+{n:"Bretton Woods",lat:44.2583,lng:-71.4400,s:"New Hampshire",c:"USA",t:"Bretton Woods",mc:"Boston (2.5 hrs)",tr:98,v:1500,sn:200,a:464,ls:464,lf:10,tp:3100,bs:1600,rk:58,p:"None",w:"Cold White Mountain valley; frequent snow and wind off Mount Washington, with strong snowmaking."},
+{n:"Eldora",lat:39.9372,lng:-105.5828,s:"Colorado",c:"USA",t:"Nederland",mc:"Denver (1.25 hrs)",tr:61,v:1440,sn:300,a:680,ls:680,lf:9,tp:10800,bs:9360,rk:57,p:"Ikon Pass",w:"Cold and very windy on the Front Range crest; frequent ground blizzards and blowing snow."},
+{n:"Diamond Peak",lat:39.2536,lng:-119.9244,s:"Nevada",c:"USA",t:"Incline Village",mc:"Reno (50 min)",tr:30,v:1840,sn:300,a:400,ls:392,lf:6,tp:8540,bs:6700,rk:57,p:"None",w:"Sunny lakeside Tahoe snow; big storms then bright, mild bluebird days over the lake."},
+{n:"Lookout Pass",lat:47.4561,lng:-115.6969,s:"Idaho",c:"USA",t:"Mullan",mc:"Spokane (1.5 hrs)",tr:60,v:1650,sn:400,a:736,ls:736,lf:5,tp:6150,bs:4500,rk:56,p:"None",w:"Moist inland-maritime; frequent low cloud and fog with steady, abundant snow."},
+{n:"Willamette Pass",lat:43.5950,lng:-122.0350,s:"Oregon",c:"USA",t:"Cascade Summit",mc:"Eugene (1.25 hrs)",tr:29,v:1563,sn:430,a:555,ls:555,lf:5,tp:6683,bs:5120,rk:56,p:"Power Pass",w:"Maritime Cascade snow; deep and heavy, frequently socked-in and foggy."},
+{n:"Homewood",lat:39.0844,lng:-120.1614,s:"California",c:"USA",t:"Homewood",mc:"Reno (1.25 hrs)",tr:67,v:1650,sn:400,a:412,ls:412,lf:8,tp:7880,bs:6230,rk:56,p:"None",w:"Lakeside Sierra snow magnet; big, wet storms with stunning Tahoe views, then sun."},
+{n:"Sunday River",lat:44.4730,lng:-70.8570,s:"Maine",c:"USA",t:"Newry",mc:"Boston (3.25 hrs)",tr:135,v:2340,sn:167,a:884,ls:884,lf:15,tp:3140,bs:800,rk:56,p:"Ikon Pass",w:"Cold, windy western Maine; frequent snow, freeze-thaw, and vast snowmaking across eight peaks."},
+{n:"Stratton",lat:43.1134,lng:-72.9081,s:"Vermont",c:"USA",t:"Stratton Mountain",mc:"Boston (3.5 hrs)",tr:99,v:2003,sn:180,a:670,ls:670,lf:11,tp:3875,bs:1872,rk:56,p:"Ikon Pass",w:"Cold and windy southern-Vermont summit; frequent cloud with snowmaking-backed cover."},
+{n:"Whiteface",lat:44.3658,lng:-73.9026,s:"New York",c:"USA",t:"Wilmington",mc:"Montreal (2.5 hrs)",tr:90,v:3430,sn:175,a:288,ls:253,lf:12,tp:4650,bs:1220,rk:56,p:"None",w:"Brutally cold and windy; Arctic air, exposed icy summits, and the East's biggest vertical."},
+{n:"Dodge Ridge",lat:38.1889,lng:-119.9569,s:"California",c:"USA",t:"Pinecrest",mc:"Stockton (2 hrs)",tr:71,v:1575,sn:300,a:862,ls:862,lf:10,tp:8145,bs:6570,rk:55,p:"Cali Pass, Powder Alliance",w:"Sunny southern-Sierra climate; big, wet storms then mild, clear afternoons."},
+{n:"Saddleback",lat:44.9483,lng:-70.5347,s:"Maine",c:"USA",t:"Rangeley",mc:"Boston (4 hrs)",tr:68,v:2000,sn:200,a:220,ls:220,lf:6,tp:4120,bs:2120,rk:55,p:"Indy Pass",w:"Cold, remote, and windy western Maine; frequent snow with bitter above-treeline cold."},
+{n:"Monarch",lat:38.5122,lng:-106.3322,s:"Colorado",c:"USA",t:"Salida",mc:"Denver (3.5 hrs)",tr:67,v:1162,sn:350,a:730,ls:495,lf:7,tp:11952,bs:10790,rk:54,p:"None",w:"High, cold pass-top snow; frequent storms, all natural, with intense alpine sun."},
+{n:"Alpental",lat:47.4447,lng:-121.4239,s:"Washington",c:"USA",t:"Snoqualmie Pass",mc:"Seattle (1 hr)",tr:24,v:2470,sn:400,a:591,ls:489,lf:4,tp:5610,bs:3140,rk:54,p:"Ikon Pass",w:"Cascade-pass maritime snow; heavy, wet, frequent storms with low cloud and fog."},
+{n:"Waterville Valley",lat:43.9508,lng:-71.5276,s:"New Hampshire",c:"USA",t:"Waterville Valley",mc:"Boston (2 hrs)",tr:62,v:2020,sn:150,a:265,ls:265,lf:11,tp:3840,bs:1820,rk:54,p:"Indy Pass",w:"Cold White Mountain valley; frequent snow and wind, backed by heavy snowmaking."},
+{n:"Mont Sutton",lat:45.1031,lng:-72.5631,s:"Quebec",c:"Canada",t:"Sutton",mc:"Montreal (1.5 hrs)",tr:60,v:1500,sn:200,a:230,ls:230,lf:9,tp:2808,bs:1308,rk:54,p:"None",w:"Cold Eastern-Townships snow; frequent flurries, glades, and reliable tree-skiing cover."},
+{n:"Sun Valley - Dollar Mountain",lat:43.6850,lng:-114.3300,s:"Idaho",c:"USA",t:"Sun Valley",mc:"Boise (3 hrs)",tr:22,v:628,sn:200,a:189,ls:189,lf:6,tp:6638,bs:6010,rk:53,p:"Ikon (excl. base), Mountain Collective",w:"Sunny, dry, and gentle; reliably bluebird with light, dry snow — the ultimate learning hill."},
+{n:"Smugglers' Notch",lat:44.5886,lng:-72.7900,s:"Vermont",c:"USA",t:"Jeffersonville",mc:"Montreal (2.5 hrs)",tr:78,v:2610,sn:322,a:310,ls:310,lf:8,tp:3640,bs:1030,rk:53,p:"None",w:"Cold and snowy by Mansfield; frequent clouds and deep natural snow in sheltered glades."},
+{n:"Pico",lat:43.6622,lng:-72.8408,s:"Vermont",c:"USA",t:"Mendon",mc:"Boston (3 hrs)",tr:58,v:1967,sn:250,a:265,ls:265,lf:7,tp:3967,bs:2000,rk:53,p:"Ikon Pass",w:"Cold New England snow; frequent flurries and freeze-thaw, snowmaking-backed."},
+{n:"Cannon",lat:44.1572,lng:-71.6989,s:"New Hampshire",c:"USA",t:"Franconia",mc:"Boston (2 hrs)",tr:97,v:2180,sn:160,a:285,ls:278,lf:10,tp:4080,bs:1900,rk:53,p:"Indy Pass",w:"Cold, fierce wind funneling through Franconia Notch; icy, exposed, and frequently snowy."},
+{n:"Ski Cooper",lat:39.3597,lng:-106.3017,s:"Colorado",c:"USA",t:"Leadville",mc:"Denver (2.5 hrs)",tr:64,v:1200,sn:260,a:480,ls:480,lf:5,tp:11700,bs:10500,rk:52,p:"Powder Alliance, Freedom Pass",w:"High, cold, and dry near Leadville; light, all-natural snow with frequent sun."},
+{n:"Mount Shasta Ski Park",lat:41.3186,lng:-122.1469,s:"California",c:"USA",t:"McCloud",mc:"Redding (1 hr)",tr:38,v:2036,sn:275,a:635,ls:635,lf:6,tp:7536,bs:5500,rk:52,p:"Indy Pass, Powder Alliance",w:"Big, wet storms off Mount Shasta; deep maritime snow, frequent fog, sunny between systems."},
+{n:"Okemo",lat:43.4017,lng:-72.7172,s:"Vermont",c:"USA",t:"Ludlow",mc:"Boston (3 hrs)",tr:121,v:2200,sn:200,a:632,ls:632,lf:20,tp:3344,bs:1144,rk:52,p:"Epic Pass",w:"Cold southern-Vermont snow; frequent flurries and freeze-thaw with immaculate snowmaking."},
+{n:"Mount Snow",lat:42.9602,lng:-72.9204,s:"Vermont",c:"USA",t:"West Dover",mc:"Boston (3 hrs)",tr:86,v:1700,sn:156,a:601,ls:601,lf:20,tp:3600,bs:1900,rk:52,p:"Epic Pass",w:"Cold, windy southern-Vermont summit; freeze-thaw cycles and extensive snowmaking."},
+{n:"Mount Ashland",lat:42.0808,lng:-122.7100,s:"Oregon",c:"USA",t:"Ashland",mc:"Medford (1 hr)",tr:45,v:1150,sn:265,a:240,ls:240,lf:5,tp:7533,bs:6383,rk:52,p:"Freedom Pass",w:"Siskiyou maritime snow; deep, wet storms with frequent fog, sun between systems."},
+{n:"Wildcat",lat:44.2583,lng:-71.2392,s:"New Hampshire",c:"USA",t:"Gorham",mc:"Boston (3 hrs)",tr:48,v:2112,sn:200,a:225,ls:225,lf:5,tp:4062,bs:1950,rk:52,p:"Epic Pass",w:"Brutally cold and windy facing Mount Washington; frequent snow and bitter chill."},
+{n:"Eagle Point",lat:38.3214,lng:-112.3853,s:"Utah",c:"USA",t:"Beaver",mc:"St. George (2 hrs)",tr:40,v:1500,sn:400,a:580,ls:550,lf:5,tp:10600,bs:9100,rk:51,p:"Indy Pass",w:"High southern-Utah snow; cold, dry powder with frequent sun and very few crowds."},
+{n:"Mount Hood Skibowl",lat:45.3030,lng:-121.7670,s:"Oregon",c:"USA",t:"Government Camp",mc:"Portland (1.25 hrs)",tr:69,v:1450,sn:300,a:490,ls:483,lf:4,tp:5100,bs:3650,rk:51,p:"Powder Alliance",w:"Lower-elevation Cascade snow; heavy and wet, frequent fog and the occasional rain spell."},
+{n:"Summit at Snoqualmie",lat:47.4239,lng:-121.4136,s:"Washington",c:"USA",t:"Snoqualmie Pass",mc:"Seattle (1 hr)",tr:65,v:1100,sn:428,a:920,ls:920,lf:20,tp:3865,bs:2765,rk:50,p:"Ikon Pass",w:"Cascade-pass maritime snow; heavy and frequent with low cloud, fog and slushy warm spells."},
+{n:"Loon",lat:44.0564,lng:-71.6214,s:"New Hampshire",c:"USA",t:"Lincoln",mc:"Boston (2 hrs)",tr:73,v:2190,sn:160,a:403,ls:403,lf:13,tp:3050,bs:860,rk:50,p:"Ikon Pass",w:"Cold White Mountain snow; frequent flurries and wind, backed by heavy snowmaking."},
+{n:"Mad River Glen",lat:44.2025,lng:-72.9178,s:"Vermont",c:"USA",t:"Waitsfield",mc:"Montreal (3 hrs)",tr:53,v:2037,sn:250,a:115,ls:109,lf:5,tp:3637,bs:1600,rk:49,p:"None",w:"Cold, natural-snow-only Green Mountain skiing; frequent clouds, wind, and rugged ice ('Ski It If You Can')."},
+{n:"Gore",lat:43.6783,lng:-74.0061,s:"New York",c:"USA",t:"North Creek",mc:"Montreal (3 hrs)",tr:120,v:2602,sn:150,a:453,ls:453,lf:14,tp:3600,bs:998,rk:49,p:"None",w:"Cold Adirondack snow; frequent flurries, wind, and freeze-thaw with strong snowmaking."},
+{n:"Bromley",lat:43.2281,lng:-72.9389,s:"Vermont",c:"USA",t:"Peru",mc:"Boston (3.5 hrs)",tr:47,v:1334,sn:145,a:178,ls:178,lf:9,tp:3284,bs:1950,rk:49,p:"None",w:"Sun-facing southern-Vermont slopes; cold, variable snow with strong snowmaking."},
+{n:"Bolton Valley",lat:44.4214,lng:-72.8492,s:"Vermont",c:"USA",t:"Richmond",mc:"Montreal (2.5 hrs)",tr:71,v:1704,sn:300,a:165,ls:165,lf:6,tp:3150,bs:1446,rk:47,p:"Indy Pass",w:"Cold and snowy on the Greens' spine; frequent clouds and abundant natural snow."},
+{n:"Mount Sunapee",lat:43.3203,lng:-72.0817,s:"New Hampshire",c:"USA",t:"Newbury",mc:"Boston (2 hrs)",tr:67,v:1510,sn:130,a:233,ls:233,lf:8,tp:2743,bs:1233,rk:47,p:"Epic Pass",w:"Cold southern-NH snow; frequent freeze-thaw and wind, snowmaking-dependent."},
+{n:"Holiday Valley",lat:42.2614,lng:-78.6603,s:"New York",c:"USA",t:"Ellicottville",mc:"Buffalo (1 hr)",tr:83,v:750,sn:180,a:290,ls:290,lf:13,tp:2250,bs:1500,rk:46,p:"None",w:"Reliable Great Lakes lake-effect snow; frequently grey and overcast, with mild thaws."},
+{n:"Magic Mountain",lat:43.1614,lng:-72.7711,s:"Vermont",c:"USA",t:"Londonderry",mc:"Boston (3.5 hrs)",tr:39,v:1500,sn:160,a:205,ls:205,lf:3,tp:2850,bs:1350,rk:46,p:"Indy Pass",w:"Cold, natural, old-school Vermont snow; frequent flurries and rugged freeze-thaw."},
+{n:"Attitash",lat:44.0822,lng:-71.2300,s:"New Hampshire",c:"USA",t:"Bartlett",mc:"Boston (3 hrs)",tr:68,v:1750,sn:160,a:311,ls:311,lf:8,tp:2350,bs:600,rk:46,p:"Epic Pass",w:"Cold White Mountain snow; frequent wind and freeze-thaw, backed by snowmaking."},
+{n:"Windham",lat:42.2961,lng:-74.2569,s:"New York",c:"USA",t:"Windham",mc:"New York (2.5 hrs)",tr:54,v:1600,sn:105,a:285,ls:285,lf:11,tp:3100,bs:1500,rk:45,p:"Ikon Pass",w:"Cold Catskill snow; frequent freeze-thaw and wind, heavily snowmaking-dependent."},
+{n:"Snowshoe",lat:38.4116,lng:-79.9961,s:"West Virginia",c:"USA",t:"Snowshoe",mc:"Pittsburgh (4 hrs)",tr:56,v:1500,sn:180,a:257,ls:257,lf:14,tp:4848,bs:3348,rk:44,p:"Ikon Pass",w:"A high Allegheny cold pocket; frequent fog, rime ice, and upslope snow, often overcast."},
+{n:"Hunter",lat:42.2031,lng:-74.2233,s:"New York",c:"USA",t:"Hunter",mc:"New York (2.5 hrs)",tr:67,v:1600,sn:130,a:320,ls:320,lf:13,tp:3200,bs:1600,rk:41,p:"Epic Pass",w:"Cold, windy Catskill summit; freeze-thaw cycles and one of the East's biggest snowmaking systems."},
+{n:"Belleayre",lat:42.1378,lng:-74.5089,s:"New York",c:"USA",t:"Highmount",mc:"New York (2.5 hrs)",tr:61,v:1404,sn:130,a:171,ls:171,lf:5,tp:3429,bs:2025,rk:40,p:"None",w:"Cold Catskill snow; frequent flurries and freeze-thaw, snowmaking-backed."},
+{n:"Peek'n Peak",lat:42.0386,lng:-79.7300,s:"New York",c:"USA",t:"Clymer",mc:"Buffalo (1.5 hrs)",tr:25,v:400,sn:200,a:130,ls:130,lf:9,tp:1800,bs:1400,rk:39,p:"Indy Pass",w:"Lake-effect snow off Lake Erie; frequently cloudy and grey, with mild thaws."},
+{n:"Plattekill",lat:42.2675,lng:-74.5239,s:"New York",c:"USA",t:"Roxbury",mc:"New York (3 hrs)",tr:40,v:1100,sn:190,a:130,ls:130,lf:3,tp:3300,bs:2200,rk:38,p:"None",w:"Cold, natural-snow Catskill skiing; frequent flurries and rugged freeze-thaw."},
+{n:"Big Snow American Dream",lat:40.8113,lng:-74.0648,s:"New Jersey",c:"USA",t:"East Rutherford",mc:"New York (30 min)",tr:4,v:160,sn:null,a:4,ls:4,lf:4,tp:446,bs:286,rk:36,p:"None",w:"Indoor snowdome — North America's only year-round indoor slope, held at a constant ~28°F with machine-made snow."},
+{n:"Big Sky (With Tram Add-on)",lat:45.2980,lng:-111.3870,s:"Montana",c:"USA",t:"Big Sky",mc:"Bozeman (1.25 hrs)",tr:300,v:4350,sn:300,a:5850,ls:5750,lf:38,tp:11166,bs:6816,rk:76,p:"Ikon, Mountain Collective",w:"Cold and dry; consistent light snow with high-altitude sun — the Lone Peak Tram unlocks steep, exposed alpine terrain."}
+];
+
+/* Overall rank = position in the source ranking (CSV `overallRank`, 1–121), since the
+   curated array is in that exact rank order. Replaces the raw quality score previously
+   stored in rk. The Big Sky Tram add-on (last curated entry) is unranked in the source. */
+RESORTS.forEach((r, i) => { r.rk = (i < 121) ? i + 1 : null; });
+
+/* ---------- additional notable lift-served resorts (pins only; stats pending) ----------
+   Added via state-by-state web research. Coordinates only for now; full stats next.
+   Each gets { stub:true } so the UI shows an amber pin and a "stats coming soon" panel. */
+const STUBS = [
+// ---- Montana ----
+{n:"Bridger Bowl",lat:45.8186,lng:-110.9036,s:"Montana",c:"USA"},
+{n:"Red Lodge Mountain",lat:45.1903,lng:-109.3506,s:"Montana",c:"USA"},
+{n:"Discovery Ski Area",lat:46.2447,lng:-113.0156,s:"Montana",c:"USA"},
+{n:"Montana Snowbowl",lat:47.0228,lng:-114.0386,s:"Montana",c:"USA"},
+{n:"Showdown Montana",lat:46.8358,lng:-110.7019,s:"Montana",c:"USA"},
+{n:"Great Divide",lat:46.7547,lng:-112.2997,s:"Montana",c:"USA"},
+{n:"Lost Trail Powder Mountain",lat:45.6939,lng:-113.9508,s:"Montana",c:"USA"},
+{n:"Blacktail Mountain",lat:48.0156,lng:-114.3742,s:"Montana",c:"USA"},
+{n:"Maverick Mountain",lat:45.3372,lng:-113.1339,s:"Montana",c:"USA"},
+// ---- Idaho ----
+{n:"Bogus Basin",lat:43.7656,lng:-116.1006,s:"Idaho",c:"USA"},
+{n:"Brundage Mountain",lat:45.0103,lng:-116.1456,s:"Idaho",c:"USA"},
+{n:"Tamarack Resort",lat:44.6403,lng:-116.1239,s:"Idaho",c:"USA"},
+{n:"Silver Mountain",lat:47.5447,lng:-116.1300,s:"Idaho",c:"USA"},
+{n:"Pomerelle Mountain",lat:42.2828,lng:-113.5028,s:"Idaho",c:"USA"},
+{n:"Soldier Mountain",lat:43.5089,lng:-114.8722,s:"Idaho",c:"USA"},
+{n:"Pebble Creek",lat:42.6383,lng:-112.1664,s:"Idaho",c:"USA"},
+{n:"Kelly Canyon",lat:43.6633,lng:-111.6500,s:"Idaho",c:"USA"},
+{n:"Magic Mountain (Idaho)",lat:42.1786,lng:-114.2964,s:"Idaho",c:"USA"},
+// ---- New Mexico ----
+{n:"Ski Apache",lat:33.3978,lng:-105.7889,s:"New Mexico",c:"USA"},
+{n:"Angel Fire Resort",lat:36.3925,lng:-105.2856,s:"New Mexico",c:"USA"},
+{n:"Red River",lat:36.7058,lng:-105.4072,s:"New Mexico",c:"USA"},
+{n:"Sipapu",lat:36.1497,lng:-105.5550,s:"New Mexico",c:"USA"},
+{n:"Pajarito Mountain",lat:35.8861,lng:-106.3897,s:"New Mexico",c:"USA"},
+{n:"Sandia Peak",lat:35.2078,lng:-106.4161,s:"New Mexico",c:"USA"},
+{n:"Ski Santa Fe",lat:35.7961,lng:-105.8019,s:"New Mexico",c:"USA"},
+// ---- Arizona ----
+{n:"Arizona Snowbowl",lat:35.3306,lng:-111.7117,s:"Arizona",c:"USA"},
+{n:"Sunrise Park Resort",lat:33.9889,lng:-109.6133,s:"Arizona",c:"USA"},
+{n:"Mount Lemmon Ski Valley",lat:32.4431,lng:-110.7886,s:"Arizona",c:"USA"},
+// ---- California (additional) ----
+{n:"Snow Summit",lat:34.2306,lng:-116.8919,s:"California",c:"USA"},
+{n:"Bear Mountain",lat:34.2289,lng:-116.8597,s:"California",c:"USA"},
+{n:"Snow Valley",lat:34.2236,lng:-117.0367,s:"California",c:"USA"},
+{n:"Mountain High",lat:34.3786,lng:-117.6886,s:"California",c:"USA"},
+{n:"Mt Baldy",lat:34.2647,lng:-117.6231,s:"California",c:"USA"},
+{n:"June Mountain",lat:37.7689,lng:-119.0894,s:"California",c:"USA"},
+{n:"Boreal",lat:39.3364,lng:-120.3497,s:"California",c:"USA"},
+{n:"Soda Springs",lat:39.3211,lng:-120.3819,s:"California",c:"USA"},
+{n:"Donner Ski Ranch",lat:39.3175,lng:-120.3303,s:"California",c:"USA"},
+{n:"Tahoe Donner",lat:39.3458,lng:-120.2553,s:"California",c:"USA"},
+{n:"Yosemite (Badger Pass)",lat:37.6622,lng:-119.6628,s:"California",c:"USA"},
+// ---- Colorado (additional) ----
+{n:"Silverton Mountain",lat:37.8989,lng:-107.6650,s:"Colorado",c:"USA"},
+{n:"Powderhorn",lat:39.0667,lng:-108.1497,s:"Colorado",c:"USA"},
+{n:"Sunlight Mountain",lat:39.4061,lng:-107.3344,s:"Colorado",c:"USA"},
+{n:"Granby Ranch",lat:40.0470,lng:-105.9200,s:"Colorado",c:"USA"},
+{n:"Echo Mountain",lat:39.6850,lng:-105.5172,s:"Colorado",c:"USA"},
+{n:"Howelsen Hill",lat:40.4844,lng:-106.8378,s:"Colorado",c:"USA"},
+{n:"Hesperus",lat:37.2978,lng:-108.0567,s:"Colorado",c:"USA"},
+{n:"Kendall Mountain",lat:37.8094,lng:-107.6589,s:"Colorado",c:"USA"},
+// ---- Washington (additional) ----
+{n:"Mt Spokane",lat:47.9211,lng:-117.0986,s:"Washington",c:"USA"},
+{n:"Bluewood",lat:46.0717,lng:-117.7989,s:"Washington",c:"USA"},
+{n:"Loup Loup",lat:48.3911,lng:-119.9080,s:"Washington",c:"USA"},
+// ---- Oregon (additional) ----
+{n:"Anthony Lakes",lat:44.9619,lng:-118.2308,s:"Oregon",c:"USA"},
+{n:"Hoodoo",lat:44.4067,lng:-121.8703,s:"Oregon",c:"USA"},
+{n:"Cooper Spur",lat:45.4047,lng:-121.6356,s:"Oregon",c:"USA"},
+// ---- Utah (additional) ----
+{n:"Beaver Mountain",lat:41.9658,lng:-111.5403,s:"Utah",c:"USA"},
+{n:"Cherry Peak",lat:41.9131,lng:-111.7128,s:"Utah",c:"USA"},
+{n:"Nordic Valley",lat:41.3047,lng:-111.8503,s:"Utah",c:"USA"},
+// ---- Wyoming (additional) ----
+{n:"Hogadon Basin",lat:42.7500,lng:-106.3294,s:"Wyoming",c:"USA"},
+{n:"White Pine",lat:42.7589,lng:-109.8044,s:"Wyoming",c:"USA"},
+{n:"Snowy Range",lat:41.3406,lng:-106.3083,s:"Wyoming",c:"USA"},
+{n:"Sleeping Giant",lat:44.4889,lng:-109.9636,s:"Wyoming",c:"USA"},
+// ---- Alaska (additional) ----
+{n:"Eaglecrest",lat:58.2614,lng:-134.5089,s:"Alaska",c:"USA"},
+{n:"Hilltop Ski Area",lat:61.1100,lng:-149.7050,s:"Alaska",c:"USA"},
+{n:"Arctic Valley",lat:61.2469,lng:-149.5453,s:"Alaska",c:"USA"},
+{n:"Mt Eyak",lat:60.5450,lng:-145.7550,s:"Alaska",c:"USA"},
+// ---- Nevada (additional) ----
+{n:"Lee Canyon",lat:36.3072,lng:-115.6794,s:"Nevada",c:"USA"},
+// ---- Vermont (additional) ----
+{n:"Burke Mountain",lat:44.5733,lng:-71.8939,s:"Vermont",c:"USA"},
+{n:"Saskadena Six",lat:43.6494,lng:-72.5375,s:"Vermont",c:"USA"},
+{n:"Middlebury Snow Bowl",lat:43.9528,lng:-72.9417,s:"Vermont",c:"USA"},
+// ---- New Hampshire (additional) ----
+{n:"Cranmore",lat:44.0561,lng:-71.1108,s:"New Hampshire",c:"USA"},
+{n:"Gunstock",lat:43.5439,lng:-71.3636,s:"New Hampshire",c:"USA"},
+{n:"Ragged Mountain",lat:43.4625,lng:-71.8378,s:"New Hampshire",c:"USA"},
+{n:"Pats Peak",lat:43.1606,lng:-71.8508,s:"New Hampshire",c:"USA"},
+{n:"Crotched Mountain",lat:42.9986,lng:-71.8736,s:"New Hampshire",c:"USA"},
+{n:"King Pine",lat:43.7778,lng:-71.0211,s:"New Hampshire",c:"USA"},
+{n:"Black Mountain (NH)",lat:44.1656,lng:-71.1572,s:"New Hampshire",c:"USA"},
+{n:"Dartmouth Skiway",lat:43.7836,lng:-72.0875,s:"New Hampshire",c:"USA"},
+// ---- Maine (additional) ----
+{n:"Pleasant Mountain",lat:44.0356,lng:-70.8061,s:"Maine",c:"USA"},
+{n:"Mt Abram",lat:44.3440,lng:-70.7500,s:"Maine",c:"USA"},
+{n:"Black Mountain of Maine",lat:44.5550,lng:-70.5600,s:"Maine",c:"USA"},
+{n:"Camden Snow Bowl",lat:44.1950,lng:-69.1050,s:"Maine",c:"USA"},
+{n:"Big Rock",lat:46.5160,lng:-67.8660,s:"Maine",c:"USA"},
+{n:"Lost Valley",lat:44.1310,lng:-70.2700,s:"Maine",c:"USA"},
+// ---- New York (additional) ----
+{n:"Bristol Mountain",lat:42.7561,lng:-77.4053,s:"New York",c:"USA"},
+{n:"Greek Peak",lat:42.5142,lng:-76.1431,s:"New York",c:"USA"},
+{n:"Catamount",lat:42.1831,lng:-73.4531,s:"New York",c:"USA"},
+{n:"Swain",lat:42.4694,lng:-77.9006,s:"New York",c:"USA"},
+{n:"Snow Ridge",lat:43.6280,lng:-75.4200,s:"New York",c:"USA"},
+{n:"Titus Mountain",lat:44.7760,lng:-74.2550,s:"New York",c:"USA"},
+{n:"West Mountain",lat:43.2960,lng:-73.7550,s:"New York",c:"USA"},
+{n:"Song Mountain",lat:42.8360,lng:-76.1160,s:"New York",c:"USA"},
+{n:"Labrador Mountain",lat:42.8120,lng:-76.0120,s:"New York",c:"USA"},
+{n:"Kissing Bridge",lat:42.6550,lng:-78.6650,s:"New York",c:"USA"},
+{n:"HoliMont",lat:42.2880,lng:-78.6870,s:"New York",c:"USA"},
+{n:"McCauley Mountain",lat:43.6940,lng:-74.9660,s:"New York",c:"USA"},
+{n:"Oak Mountain",lat:43.5080,lng:-74.3780,s:"New York",c:"USA"},
+{n:"Royal Mountain",lat:43.0830,lng:-74.4500,s:"New York",c:"USA"},
+{n:"Thunder Ridge",lat:41.5080,lng:-73.5850,s:"New York",c:"USA"},
+{n:"Holiday Mountain",lat:41.6330,lng:-74.6120,s:"New York",c:"USA"},
+{n:"Willard Mountain",lat:43.0660,lng:-73.4660,s:"New York",c:"USA"},
+// ---- Massachusetts ----
+{n:"Wachusett Mountain",lat:42.4980,lng:-71.8860,s:"Massachusetts",c:"USA"},
+{n:"Jiminy Peak",lat:42.5530,lng:-73.2960,s:"Massachusetts",c:"USA"},
+{n:"Berkshire East",lat:42.6420,lng:-72.8350,s:"Massachusetts",c:"USA"},
+{n:"Bousquet",lat:42.4280,lng:-73.2810,s:"Massachusetts",c:"USA"},
+{n:"Butternut",lat:42.1950,lng:-73.3300,s:"Massachusetts",c:"USA"},
+{n:"Nashoba Valley",lat:42.5630,lng:-71.4830,s:"Massachusetts",c:"USA"},
+{n:"Blue Hills",lat:42.2110,lng:-71.1070,s:"Massachusetts",c:"USA"},
+// ---- Connecticut ----
+{n:"Mohawk Mountain",lat:41.8310,lng:-73.3130,s:"Connecticut",c:"USA"},
+{n:"Mount Southington",lat:41.5850,lng:-72.9010,s:"Connecticut",c:"USA"},
+{n:"Ski Sundown",lat:41.8570,lng:-72.9620,s:"Connecticut",c:"USA"},
+{n:"Powder Ridge (CT)",lat:41.5120,lng:-72.7170,s:"Connecticut",c:"USA"},
+// ---- Pennsylvania ----
+{n:"Seven Springs",lat:40.0220,lng:-79.2960,s:"Pennsylvania",c:"USA"},
+{n:"Hidden Valley (PA)",lat:40.0580,lng:-79.2250,s:"Pennsylvania",c:"USA"},
+{n:"Camelback",lat:41.0460,lng:-75.3470,s:"Pennsylvania",c:"USA"},
+{n:"Blue Mountain (PA)",lat:40.8080,lng:-75.5160,s:"Pennsylvania",c:"USA"},
+{n:"Jack Frost",lat:41.1080,lng:-75.6280,s:"Pennsylvania",c:"USA"},
+{n:"Big Boulder",lat:41.0460,lng:-75.6120,s:"Pennsylvania",c:"USA"},
+{n:"Montage Mountain",lat:41.3350,lng:-75.6430,s:"Pennsylvania",c:"USA"},
+{n:"Elk Mountain",lat:41.7200,lng:-75.5530,s:"Pennsylvania",c:"USA"},
+{n:"Shawnee Mountain",lat:41.0450,lng:-75.0900,s:"Pennsylvania",c:"USA"},
+{n:"Bear Creek",lat:40.4790,lng:-75.6600,s:"Pennsylvania",c:"USA"},
+{n:"Whitetail",lat:39.7480,lng:-77.8530,s:"Pennsylvania",c:"USA"},
+{n:"Liberty Mountain",lat:39.7170,lng:-77.3430,s:"Pennsylvania",c:"USA"},
+{n:"Ski Roundtop",lat:40.1170,lng:-76.9010,s:"Pennsylvania",c:"USA"},
+{n:"Blue Knob",lat:40.2880,lng:-78.5550,s:"Pennsylvania",c:"USA"},
+{n:"Tussey Mountain",lat:40.7350,lng:-77.7450,s:"Pennsylvania",c:"USA"},
+// ---- New Jersey (additional) ----
+{n:"Mountain Creek",lat:41.1930,lng:-74.5080,s:"New Jersey",c:"USA"},
+{n:"Campgaw Mountain",lat:41.0630,lng:-74.2180,s:"New Jersey",c:"USA"},
+// ---- Maryland ----
+{n:"Wisp",lat:39.5610,lng:-79.3550,s:"Maryland",c:"USA"},
+// ---- West Virginia (additional) ----
+{n:"Canaan Valley",lat:39.0000,lng:-79.4500,s:"West Virginia",c:"USA"},
+{n:"Timberline Mountain",lat:39.0230,lng:-79.3900,s:"West Virginia",c:"USA"},
+{n:"Winterplace",lat:37.5980,lng:-81.1180,s:"West Virginia",c:"USA"},
+// ---- Virginia ----
+{n:"Wintergreen",lat:37.9190,lng:-78.9530,s:"Virginia",c:"USA"},
+{n:"Massanutten",lat:38.4120,lng:-78.8400,s:"Virginia",c:"USA"},
+{n:"Bryce Resort",lat:38.8020,lng:-78.7760,s:"Virginia",c:"USA"},
+// ---- Michigan ----
+{n:"Boyne Mountain",lat:45.1656,lng:-84.9303,s:"Michigan",c:"USA"},
+{n:"The Highlands (Boyne)",lat:45.4602,lng:-84.9281,s:"Michigan",c:"USA"},
+{n:"Crystal Mountain (MI)",lat:44.5197,lng:-85.9847,s:"Michigan",c:"USA"},
+{n:"Nub's Nob",lat:45.4708,lng:-84.9097,s:"Michigan",c:"USA"},
+{n:"Mount Bohemia",lat:47.3825,lng:-88.0133,s:"Michigan",c:"USA"},
+{n:"Marquette Mountain",lat:46.5150,lng:-87.4450,s:"Michigan",c:"USA"},
+{n:"Pine Mountain",lat:45.8360,lng:-88.0850,s:"Michigan",c:"USA"},
+{n:"Big Powderhorn",lat:46.5180,lng:-90.0200,s:"Michigan",c:"USA"},
+{n:"Indianhead Mountain",lat:46.5000,lng:-89.9650,s:"Michigan",c:"USA"},
+{n:"Blackjack",lat:46.4950,lng:-90.0180,s:"Michigan",c:"USA"},
+{n:"Ski Brule",lat:46.0200,lng:-88.7000,s:"Michigan",c:"USA"},
+{n:"Caberfae Peaks",lat:44.2620,lng:-85.6600,s:"Michigan",c:"USA"},
+{n:"Shanty Creek",lat:44.9720,lng:-85.1900,s:"Michigan",c:"USA"},
+{n:"Treetops Resort",lat:45.0600,lng:-84.5800,s:"Michigan",c:"USA"},
+{n:"Cannonsburg",lat:43.0630,lng:-85.4900,s:"Michigan",c:"USA"},
+{n:"Pine Knob",lat:42.7450,lng:-83.3850,s:"Michigan",c:"USA"},
+{n:"Mount Brighton",lat:42.5400,lng:-83.8100,s:"Michigan",c:"USA"},
+{n:"Bittersweet",lat:42.4180,lng:-85.7000,s:"Michigan",c:"USA"},
+// ---- Wisconsin ----
+{n:"Granite Peak",lat:44.9250,lng:-89.6850,s:"Wisconsin",c:"USA"},
+{n:"Cascade Mountain",lat:43.5850,lng:-89.5300,s:"Wisconsin",c:"USA"},
+{n:"Devil's Head",lat:43.4250,lng:-89.6600,s:"Wisconsin",c:"USA"},
+{n:"Tyrol Basin",lat:43.0400,lng:-89.8150,s:"Wisconsin",c:"USA"},
+{n:"Whitecap Mountains",lat:46.4000,lng:-90.4200,s:"Wisconsin",c:"USA"},
+{n:"Trollhaugen",lat:45.3550,lng:-92.6400,s:"Wisconsin",c:"USA"},
+{n:"Nordic Mountain",lat:44.1550,lng:-89.2650,s:"Wisconsin",c:"USA"},
+{n:"Alpine Valley (WI)",lat:42.7000,lng:-88.4300,s:"Wisconsin",c:"USA"},
+{n:"Mount La Crosse",lat:43.7450,lng:-91.2300,s:"Wisconsin",c:"USA"},
+// ---- Minnesota ----
+{n:"Lutsen Mountains",lat:47.6680,lng:-90.7220,s:"Minnesota",c:"USA"},
+{n:"Spirit Mountain",lat:46.7170,lng:-92.2200,s:"Minnesota",c:"USA"},
+{n:"Giants Ridge",lat:47.5660,lng:-92.2950,s:"Minnesota",c:"USA"},
+{n:"Buck Hill",lat:44.7420,lng:-93.2900,s:"Minnesota",c:"USA"},
+{n:"Afton Alps",lat:44.8550,lng:-92.7900,s:"Minnesota",c:"USA"},
+{n:"Welch Village",lat:44.5650,lng:-92.7300,s:"Minnesota",c:"USA"},
+{n:"Wild Mountain",lat:45.4300,lng:-92.7300,s:"Minnesota",c:"USA"},
+{n:"Powder Ridge (MN)",lat:45.3850,lng:-94.3000,s:"Minnesota",c:"USA"},
+{n:"Mount Kato",lat:44.1400,lng:-94.0200,s:"Minnesota",c:"USA"},
+// ---- Ohio ----
+{n:"Mad River Mountain",lat:40.3300,lng:-83.6250,s:"Ohio",c:"USA"},
+{n:"Snow Trails",lat:40.7000,lng:-82.5600,s:"Ohio",c:"USA"},
+{n:"Boston Mills Brandywine",lat:41.2650,lng:-81.5800,s:"Ohio",c:"USA"},
+{n:"Alpine Valley (OH)",lat:41.5250,lng:-81.3300,s:"Ohio",c:"USA"},
+// ---- Indiana ----
+{n:"Paoli Peaks",lat:38.5600,lng:-86.4800,s:"Indiana",c:"USA"},
+{n:"Perfect North Slopes",lat:39.1500,lng:-84.8800,s:"Indiana",c:"USA"},
+// ---- Illinois ----
+{n:"Chestnut Mountain",lat:42.3550,lng:-90.3450,s:"Illinois",c:"USA"},
+{n:"Ski Snowstar",lat:41.4300,lng:-90.7600,s:"Illinois",c:"USA"},
+// ---- Iowa ----
+{n:"Sundown Mountain",lat:42.5300,lng:-90.7850,s:"Iowa",c:"USA"},
+{n:"Seven Oaks",lat:41.9800,lng:-93.8700,s:"Iowa",c:"USA"},
+{n:"Mt Crescent",lat:41.4300,lng:-95.8700,s:"Iowa",c:"USA"},
+// ---- Missouri ----
+{n:"Hidden Valley (MO)",lat:38.5300,lng:-90.6300,s:"Missouri",c:"USA"},
+{n:"Snow Creek",lat:39.4300,lng:-94.8700,s:"Missouri",c:"USA"},
+// ---- North Dakota ----
+{n:"Bottineau Winter Park",lat:48.9900,lng:-100.5200,s:"North Dakota",c:"USA"},
+{n:"Huff Hills",lat:46.6200,lng:-100.6600,s:"North Dakota",c:"USA"},
+// ---- South Dakota ----
+{n:"Terry Peak",lat:44.3300,lng:-103.8300,s:"South Dakota",c:"USA"},
+{n:"Great Bear",lat:43.5800,lng:-96.6400,s:"South Dakota",c:"USA"},
+// ---- North Carolina ----
+{n:"Beech Mountain",lat:36.2000,lng:-81.8800,s:"North Carolina",c:"USA"},
+{n:"Sugar Mountain",lat:36.1350,lng:-81.8700,s:"North Carolina",c:"USA"},
+{n:"Appalachian Ski Mountain",lat:36.1850,lng:-81.6900,s:"North Carolina",c:"USA"},
+{n:"Cataloochee",lat:35.5350,lng:-83.1150,s:"North Carolina",c:"USA"},
+{n:"Wolf Ridge",lat:35.9500,lng:-82.5750,s:"North Carolina",c:"USA"},
+{n:"Sapphire Valley",lat:35.1050,lng:-83.0000,s:"North Carolina",c:"USA"},
+// ---- Tennessee ----
+{n:"Ober Mountain",lat:35.7050,lng:-83.5200,s:"Tennessee",c:"USA"},
+// ---- British Columbia (additional) ----
+{n:"Cypress Mountain",lat:49.3962,lng:-123.2050,s:"British Columbia",c:"Canada"},
+{n:"Grouse Mountain",lat:49.3808,lng:-123.0828,s:"British Columbia",c:"Canada"},
+{n:"Mount Seymour",lat:49.3625,lng:-122.9486,s:"British Columbia",c:"Canada"},
+{n:"Whitewater",lat:49.4392,lng:-117.1469,s:"British Columbia",c:"Canada"},
+{n:"Apex Mountain",lat:49.3942,lng:-119.9039,s:"British Columbia",c:"Canada"},
+{n:"Mount Washington",lat:49.7442,lng:-125.2950,s:"British Columbia",c:"Canada"},
+{n:"Powder King",lat:55.3780,lng:-122.6250,s:"British Columbia",c:"Canada"},
+{n:"Hudson Bay Mountain",lat:54.7400,lng:-127.2900,s:"British Columbia",c:"Canada"},
+{n:"Shames Mountain",lat:54.4500,lng:-128.9000,s:"British Columbia",c:"Canada"},
+{n:"Manning Park Resort",lat:49.0620,lng:-120.8700,s:"British Columbia",c:"Canada"},
+{n:"Sasquatch Mountain",lat:49.3800,lng:-121.9400,s:"British Columbia",c:"Canada"},
+{n:"Baldy Mountain Resort",lat:49.1550,lng:-119.2250,s:"British Columbia",c:"Canada"},
+// ---- Alberta (additional) ----
+{n:"Canyon Ski Resort",lat:52.3000,lng:-113.6400,s:"Alberta",c:"Canada"},
+{n:"Rabbit Hill",lat:53.3300,lng:-113.8800,s:"Alberta",c:"Canada"},
+// ---- Quebec (additional) ----
+{n:"Mont-Sainte-Anne",lat:47.0750,lng:-70.9050,s:"Quebec",c:"Canada"},
+{n:"Le Massif de Charlevoix",lat:47.2850,lng:-70.5750,s:"Quebec",c:"Canada"},
+{n:"Bromont",lat:45.3050,lng:-72.6050,s:"Quebec",c:"Canada"},
+{n:"Mont Saint-Sauveur",lat:45.8900,lng:-74.0850,s:"Quebec",c:"Canada"},
+{n:"Owl's Head",lat:45.0500,lng:-72.2700,s:"Quebec",c:"Canada"},
+{n:"Mont Orford",lat:45.3150,lng:-72.2150,s:"Quebec",c:"Canada"},
+{n:"Stoneham",lat:47.0450,lng:-71.3750,s:"Quebec",c:"Canada"},
+{n:"Val Saint-Côme",lat:46.2050,lng:-73.7850,s:"Quebec",c:"Canada"},
+{n:"Massif du Sud",lat:46.5950,lng:-70.3500,s:"Quebec",c:"Canada"},
+{n:"Le Valinouët",lat:48.4300,lng:-71.2800,s:"Quebec",c:"Canada"},
+{n:"Mont Blanc",lat:46.1900,lng:-74.4950,s:"Quebec",c:"Canada"},
+{n:"Le Relais",lat:46.9550,lng:-71.2900,s:"Quebec",c:"Canada"},
+// ---- Ontario ----
+{n:"Blue Mountain",lat:44.5026,lng:-80.3094,s:"Ontario",c:"Canada"},
+{n:"Mount St. Louis Moonstone",lat:44.6600,lng:-79.6600,s:"Ontario",c:"Canada"},
+{n:"Horseshoe Resort",lat:44.5550,lng:-79.6850,s:"Ontario",c:"Canada"},
+{n:"Calabogie Peaks",lat:45.2650,lng:-76.7850,s:"Ontario",c:"Canada"},
+{n:"Searchmont",lat:46.7600,lng:-83.8900,s:"Ontario",c:"Canada"},
+{n:"Sir Sam's",lat:45.1350,lng:-78.5550,s:"Ontario",c:"Canada"},
+{n:"Hockley Valley",lat:43.9650,lng:-80.0200,s:"Ontario",c:"Canada"},
+{n:"Boler Mountain",lat:42.9650,lng:-81.3300,s:"Ontario",c:"Canada"},
+{n:"Loch Lomond",lat:48.3300,lng:-89.3300,s:"Ontario",c:"Canada"},
+{n:"Dagmar",lat:44.0400,lng:-79.0750,s:"Ontario",c:"Canada"},
+{n:"Lakeridge",lat:44.0850,lng:-79.0800,s:"Ontario",c:"Canada"},
+{n:"Snow Valley (Ontario)",lat:44.4200,lng:-79.7600,s:"Ontario",c:"Canada"},
+// ---- Saskatchewan ----
+{n:"Table Mountain",lat:52.7000,lng:-108.4500,s:"Saskatchewan",c:"Canada"},
+{n:"Mission Ridge Winter Park (SK)",lat:50.7600,lng:-103.9000,s:"Saskatchewan",c:"Canada"},
+{n:"Duck Mountain (SK)",lat:51.6500,lng:-101.6000,s:"Saskatchewan",c:"Canada"},
+// ---- Manitoba ----
+{n:"Asessippi",lat:51.1300,lng:-101.3300,s:"Manitoba",c:"Canada"},
+{n:"Holiday Mountain (MB)",lat:49.1550,lng:-98.7450,s:"Manitoba",c:"Canada"},
+{n:"Falcon Ridge",lat:49.7200,lng:-95.3000,s:"Manitoba",c:"Canada"},
+// ---- New Brunswick ----
+{n:"Crabbe Mountain",lat:46.0000,lng:-67.1500,s:"New Brunswick",c:"Canada"},
+{n:"Poley Mountain",lat:45.7000,lng:-65.4900,s:"New Brunswick",c:"Canada"},
+{n:"Sugarloaf (NB)",lat:48.0000,lng:-66.6400,s:"New Brunswick",c:"Canada"},
+// ---- Nova Scotia ----
+{n:"Ski Wentworth",lat:45.6400,lng:-63.5600,s:"Nova Scotia",c:"Canada"},
+{n:"Ski Martock",lat:44.9650,lng:-64.1500,s:"Nova Scotia",c:"Canada"},
+{n:"Cape Smokey",lat:46.6600,lng:-60.3700,s:"Nova Scotia",c:"Canada"},
+// ---- Newfoundland & Labrador ----
+{n:"Marble Mountain",lat:48.9250,lng:-57.8250,s:"Newfoundland and Labrador",c:"Canada"},
+{n:"White Hills Resort",lat:48.1800,lng:-53.9650,s:"Newfoundland and Labrador",c:"Canada"},
+// ---- Yukon ----
+{n:"Mount Sima",lat:60.6500,lng:-135.1000,s:"Yukon",c:"Canada"},
+// __STUBS__
+];
+/* META: researched detail for the added resorts, keyed by name. Town (t) is filled
+   for all; full stats (mc, tr, v, sn, a, ls, lf, tp, bs, p, vis, cold) are layered in
+   region by region. A resort stops being a "stub" (amber) once it has acreage (a). */
+const META = {
+// Montana
+"Bridger Bowl":{t:"Bozeman",mc:"Bozeman (30 min)",tr:75,v:2702,sn:350,a:1640,ls:1640,lf:8,tp:8792,bs:6090,p:"None",vis:"Clear and sunny most days; storms bring flat light and the exposed Ridge catches wind.",cold:"Cold snaps to around -25°F in Arctic outbreaks."},
+"Red Lodge Mountain":{t:"Red Lodge",mc:"Billings (1 hr)",tr:69,v:2400,sn:250,a:1635,ls:1635,lf:7,tp:9416,bs:7016,p:"None",approx:true,vis:"Sunny and clear with sharp light; flat light during storms.",cold:"Cold snaps to roughly -20°F."},
+"Discovery Ski Area":{t:"Philipsburg",mc:"Missoula (1.5 hrs)",tr:67,v:2388,sn:215,a:2200,ls:2200,lf:6,tp:8158,bs:6480,p:"None",approx:true,vis:"Sunny continental skies; flat light in storms.",cold:"Cold snaps to about -25°F."},
+"Montana Snowbowl":{t:"Missoula",mc:"Missoula (20 min)",tr:39,v:2600,sn:300,a:950,ls:950,lf:4,tp:7600,bs:5000,p:"None",approx:true,vis:"Often socked-in during storms with flat light; sunny between.",cold:"Cold snaps to about -20°F."},
+"Showdown Montana":{t:"Neihart",mc:"Great Falls (1.25 hrs)",tr:40,v:1400,sn:240,a:640,ls:640,lf:4,tp:8200,bs:6800,p:"None",approx:true,vis:"Sunny continental skies with all-natural snow; flat light in storms.",cold:"Cold snaps to about -20°F."},
+"Great Divide":{t:"Marysville",mc:"Helena (30 min)",tr:140,v:1580,sn:150,a:1600,ls:1600,lf:6,tp:7330,bs:5750,p:"None",approx:true,vis:"Sunny and dry; flat light in storms, wind along the Divide.",cold:"Cold snaps to roughly -25°F."},
+"Lost Trail Powder Mountain":{t:"Sula",mc:"Missoula (2 hrs)",tr:60,v:1800,sn:325,a:1800,ls:1800,lf:5,tp:8200,bs:6400,p:"None",approx:true,vis:"Frequently snowing and socked-in with flat light; sunny between.",cold:"Cold snaps to about -25°F."},
+"Blacktail Mountain":{t:"Lakeside",mc:"Kalispell (45 min)",tr:27,v:1440,sn:250,a:1000,ls:1000,lf:4,tp:6780,bs:5340,p:"None",approx:true,vis:"Often cloudy and flat during storms; clears after.",cold:"Cold snaps to roughly -20°F."},
+"Maverick Mountain":{t:"Polaris",mc:"Butte (1.5 hrs)",tr:24,v:2020,sn:180,a:450,ls:450,lf:1,tp:8500,bs:6480,p:"None",approx:true,vis:"Sunny, dry, remote Montana snow; a quiet single-chair hill.",cold:"Cold snaps to about -25°F."},
+// Idaho
+"Bogus Basin":{t:"Boise",mc:"Boise (30 min)",tr:90,v:1794,sn:250,a:1733,ls:1733,lf:10,tp:7572,bs:5778,p:"None",vis:"Sunny Boise-front skies; flat light during storms.",cold:"Cold snaps to about -10°F."},
+"Brundage Mountain":{t:"McCall",mc:"Boise (2.5 hrs)",tr:66,v:1921,sn:320,a:1920,ls:1920,lf:6,tp:7803,bs:5882,p:"None",vis:"Bright between storms; the 'best snow in Idaho' falls with flat light.",cold:"Cold snaps to roughly -15°F."},
+"Tamarack Resort":{t:"Donnelly",mc:"Boise (2 hrs)",tr:57,v:2800,sn:300,a:1420,ls:1420,lf:7,tp:7700,bs:4900,p:"None",vis:"Sunny between storms; flat light while snowing.",cold:"Cold snaps to about -10°F."},
+"Silver Mountain":{t:"Kellogg",mc:"Spokane (1.25 hrs)",tr:73,v:2200,sn:300,a:1600,ls:1600,lf:7,tp:6300,bs:4100,p:"Indy Pass",vis:"Inland-maritime cloud and fog bring flat light; gondola-accessed from the valley.",cold:"Cold snaps to about -10°F."},
+"Pomerelle Mountain":{t:"Albion",mc:"Twin Falls (1 hr)",tr:24,v:1002,sn:500,a:150,ls:150,lf:3,tp:8762,bs:7760,p:"None",approx:true,vis:"Famously snowy southern-Idaho hill; cold, dry powder.",cold:"Cold snaps to about -15°F."},
+"Soldier Mountain":{t:"Fairfield",mc:"Boise (2.25 hrs)",tr:36,v:1400,sn:200,a:1150,ls:1150,lf:3,tp:7200,bs:5800,p:"None",approx:true,vis:"Sunny and quiet; flat light during storms.",cold:"Cold snaps to roughly -15°F."},
+"Pebble Creek":{t:"Inkom",mc:"Idaho Falls (1 hr)",tr:54,v:2200,sn:250,a:1100,ls:1100,lf:3,tp:8560,bs:6360,p:"None",approx:true,vis:"Sunny southeast-Idaho skies; flat light during storms.",cold:"Cold snaps to about -15°F."},
+"Kelly Canyon":{t:"Ririe",mc:"Idaho Falls (45 min)",tr:32,v:1000,sn:200,a:640,ls:640,lf:5,tp:6600,bs:5600,p:"None",approx:true,vis:"Sunny eastern-Idaho skies; quiet community hill.",cold:"Cold snaps to about -15°F."},"Magic Mountain (Idaho)":{t:"Hansen",mc:"Twin Falls (45 min)",tr:14,v:700,sn:130,a:120,ls:120,lf:2,tp:7400,bs:6700,p:"None",approx:true,vis:"Sunny south-central-Idaho skies; small and remote.",cold:"Cold snaps to about -10°F."},
+// New Mexico
+"Ski Apache":{t:"Ruidoso",mc:"El Paso (2.5 hrs)",tr:55,v:1900,sn:185,a:750,ls:750,lf:6,tp:11500,bs:9600,p:"None",vis:"Sunny southern-New Mexico skies on Sierra Blanca; brief flat light while storming.",cold:"Mild for the elevation; cold snaps to about 0°F."},
+"Angel Fire Resort":{t:"Angel Fire",mc:"Santa Fe (1.5 hrs)",tr:80,v:2077,sn:210,a:445,ls:445,lf:6,tp:10677,bs:8600,p:"None",vis:"Sunny and clear in the Moreno Valley; flat light during storms.",cold:"Cold snaps to roughly -15°F in the high valley."},
+"Red River":{t:"Red River",mc:"Santa Fe (2.5 hrs)",tr:64,v:1600,sn:214,a:290,ls:290,lf:7,tp:10350,bs:8750,p:"None",vis:"Sunny mountain-town skies; brief flat light while it snows.",cold:"Cold snaps to about -15°F."},
+"Sipapu":{t:"Vadito",mc:"Santa Fe (1.5 hrs)",tr:43,v:1055,sn:190,a:200,ls:200,lf:5,tp:9255,bs:8200,p:"Power Pass",vis:"Sunny and sheltered; brief storm flat light.",cold:"Cold snaps to roughly -10°F."},
+"Pajarito Mountain":{t:"Los Alamos",mc:"Santa Fe (45 min)",tr:40,v:1440,sn:125,a:280,ls:280,lf:6,tp:10440,bs:9000,p:"Power Pass",vis:"Sunny Jemez skies with sharp light; flat light in storms.",cold:"Cold snaps to about -10°F."},
+"Sandia Peak":{t:"Sandia Park",mc:"Albuquerque (30 min)",tr:35,v:1700,sn:125,a:200,ls:200,lf:6,tp:10378,bs:8678,p:"Power Pass",vis:"Clear and sunny above Albuquerque; flat light during storms.",cold:"Cold snaps to around 0°F."},
+"Ski Santa Fe":{t:"Santa Fe",mc:"Santa Fe (20 min)",tr:87,v:1725,sn:161,a:660,ls:660,lf:7,tp:12075,bs:10350,p:"None",vis:"Sunny, clear, high-altitude light; flat light when storming.",cold:"Cold snaps to roughly -10°F."},
+// Arizona
+"Arizona Snowbowl":{t:"Flagstaff",mc:"Flagstaff (20 min)",tr:61,v:2300,sn:260,a:777,ls:777,lf:8,tp:11500,bs:9200,p:"Power Pass",vis:"Brilliant high-desert sun; wind and flat light during storms.",cold:"Cold snaps to about 0°F up high."},
+"Sunrise Park Resort":{t:"Greer",mc:"Phoenix (3.5 hrs)",tr:65,v:1800,sn:250,a:800,ls:800,lf:10,tp:11000,bs:9200,p:"None",vis:"Sunny White Mountains skies; flat light in storms.",cold:"Cold snaps to roughly -10°F."},
+"Mount Lemmon Ski Valley":{t:"Tucson",mc:"Tucson (1 hr)",tr:21,v:900,sn:200,a:80,ls:80,lf:3,tp:9157,bs:8250,p:"None",vis:"Sunny southern-Arizona skies — the continent's southernmost lift-served slopes.",cold:"Rarely extreme; cold snaps to about 10°F."},
+// California
+"Snow Summit":{t:"Big Bear Lake",mc:"Los Angeles (2 hrs)",tr:31,v:1209,sn:100,a:240,ls:240,lf:11,tp:8174,bs:6965,p:"Ikon Pass",approx:true,vis:"Sunny SoCal skies; mostly machine-made snow, flat light rare.",cold:"Mild; cold snaps to about 15°F."},
+"Bear Mountain":{t:"Big Bear Lake",mc:"Los Angeles (2 hrs)",tr:27,v:1665,sn:100,a:748,ls:748,lf:12,tp:8805,bs:7140,p:"Ikon Pass",approx:true,vis:"Sunny SoCal skies; terrain-park focused with machine snow.",cold:"Mild; cold snaps to about 15°F."},
+"Snow Valley":{t:"Running Springs",mc:"Los Angeles (1.5 hrs)",tr:28,v:1042,sn:100,a:240,ls:240,lf:7,tp:7841,bs:6800,p:"Ikon Pass",approx:true,vis:"Sunny SoCal skies; machine-made snow.",cold:"Mild; cold snaps to about 15°F."},
+"Mountain High":{t:"Wrightwood",mc:"Los Angeles (1.5 hrs)",tr:59,v:1600,sn:67,a:290,ls:290,lf:14,tp:8200,bs:6600,p:"None",approx:true,vis:"Sunny SoCal skies; the closest big snow to LA, mostly machine-made.",cold:"Mild; cold snaps to about 15°F."},
+"Mt Baldy":{t:"Mt Baldy",mc:"Los Angeles (1.5 hrs)",tr:26,v:2100,sn:115,a:800,ls:800,lf:4,tp:8600,bs:6500,p:"None",approx:true,vis:"Steep, shaded and rugged — the highest SoCal area; flat light in storms.",cold:"Cold snaps to about 10°F."},
+"June Mountain":{t:"June Lake",mc:"Reno (3 hrs)",tr:41,v:2561,sn:250,a:925,ls:925,lf:6,tp:10135,bs:7574,p:"Ikon Pass",vis:"Sunny eastern-Sierra skies; flat light in big storms.",cold:"Cold snaps to about 0°F."},
+"Boreal":{t:"Soda Springs",mc:"Reno (45 min)",tr:34,v:500,sn:400,a:380,ls:380,lf:8,tp:7700,bs:7200,p:"None",approx:true,vis:"Sunny Donner Pass skies; whiteouts in big storms.",cold:"Cold snaps to about 5°F."},
+"Soda Springs":{t:"Soda Springs",mc:"Reno (50 min)",tr:16,v:650,sn:400,a:200,ls:200,lf:5,tp:7352,bs:6700,p:"None",approx:true,vis:"Sunny between Sierra storms; flat light when snowing.",cold:"Cold snaps to around 5°F."},
+"Donner Ski Ranch":{t:"Norden",mc:"Reno (45 min)",tr:52,v:750,sn:400,a:505,ls:505,lf:8,tp:8012,bs:7031,p:"None",approx:true,vis:"Sunny Donner Pass skies; big-storm whiteouts.",cold:"Cold snaps to about 5°F."},
+"Tahoe Donner":{t:"Truckee",mc:"Reno (45 min)",tr:15,v:600,sn:400,a:120,ls:120,lf:4,tp:7350,bs:6750,p:"None",approx:true,vis:"Sunny, sheltered learning hill; flat light in storms.",cold:"Cold snaps to about 5°F."},
+"Yosemite (Badger Pass)":{t:"Yosemite Valley",mc:"Fresno (3 hrs)",tr:10,v:800,sn:180,a:90,ls:90,lf:5,tp:8000,bs:7200,p:"None",approx:true,vis:"Sunny Sierra skies in Yosemite; gentle and sheltered.",cold:"Cold snaps to about 5°F."},
+// Colorado
+"Silverton Mountain":{t:"Silverton",mc:"Durango (1.75 hrs)",tr:69,v:3087,sn:400,a:1819,ls:1819,lf:1,tp:13487,bs:10400,p:"None",approx:true,vis:"Serious, ungroomed, guided terrain; often socked-in and snowing.",cold:"Cold snaps to about -20°F."},
+"Powderhorn":{t:"Mesa",mc:"Grand Junction (45 min)",tr:42,v:1650,sn:250,a:845,ls:845,lf:5,tp:9850,bs:8200,p:"None",vis:"Sunny Grand Mesa skies; flat light in storms.",cold:"Cold snaps to about -10°F."},
+"Sunlight Mountain":{t:"Glenwood Springs",mc:"Grand Junction (1.5 hrs)",tr:77,v:2010,sn:250,a:730,ls:730,lf:3,tp:9895,bs:7885,p:"None",vis:"Sunny western-Colorado skies; flat light in storms.",cold:"Cold snaps to about -10°F."},
+"Granby Ranch":{t:"Granby",mc:"Denver (1.75 hrs)",tr:41,v:1000,sn:170,a:406,ls:406,lf:5,tp:9202,bs:8202,p:"None",approx:true,vis:"Sunny and gentle; family-focused with snowmaking.",cold:"Cold snaps to about -20°F."},
+"Echo Mountain":{t:"Idaho Springs",mc:"Denver (45 min)",tr:13,v:600,sn:150,a:60,ls:60,lf:2,tp:10650,bs:10050,p:"None",approx:true,vis:"Sunny Front Range skies; small and close to Denver.",cold:"Cold snaps to about -10°F."},
+"Howelsen Hill":{t:"Steamboat Springs",mc:"Denver (3.5 hrs)",tr:17,v:440,sn:160,a:50,ls:50,lf:4,tp:7136,bs:6696,p:"None",approx:true,vis:"Sunny Steamboat-valley skies; historic in-town hill with ski jumps.",cold:"Cold snaps to about -25°F."},
+"Hesperus":{t:"Hesperus",mc:"Durango (20 min)",tr:26,v:700,sn:150,a:55,ls:55,lf:3,tp:8888,bs:8188,p:"None",approx:true,vis:"Sunny southwest-Colorado skies; small, with night skiing.",cold:"Cold snaps to about -10°F."},
+"Kendall Mountain":{t:"Silverton",mc:"Durango (1.75 hrs)",tr:8,v:640,sn:150,a:179,ls:179,lf:2,tp:9940,bs:9300,p:"None",approx:true,vis:"Sunny San Juan skies; tiny town hill in Silverton.",cold:"Cold snaps to about -20°F."},
+// Washington
+"Mt Spokane":{t:"Mead",mc:"Spokane (45 min)",tr:52,v:2000,sn:144,a:1704,ls:1704,lf:7,tp:5883,bs:3883,p:"None",vis:"Inland-Northwest cloud and fog bring flat light; close to Spokane.",cold:"Cold snaps to about -10°F."},
+"Bluewood":{t:"Dayton",mc:"Tri-Cities (1.5 hrs)",tr:24,v:1125,sn:300,a:530,ls:530,lf:4,tp:5670,bs:4545,p:"None",approx:true,vis:"Under-the-radar tree skiing; low cloud and flat light in storms.",cold:"Cold snaps to about -5°F."},
+"Loup Loup":{t:"Twisp",mc:"Wenatchee (1.5 hrs)",tr:10,v:1240,sn:150,a:300,ls:300,lf:3,tp:5260,bs:4020,p:"None",approx:true,vis:"Sunny east-Cascade skies; quiet community hill.",cold:"Cold snaps to about -5°F."},
+// Oregon
+"Anthony Lakes":{t:"North Powder",mc:"Boise (3 hrs)",tr:21,v:900,sn:300,a:1100,ls:1100,lf:2,tp:8000,bs:7100,p:"None",approx:true,vis:"Sunny high-desert skies with dry powder; flat light in storms.",cold:"Cold snaps to about -10°F."},
+"Hoodoo":{t:"Sisters",mc:"Bend (1.25 hrs)",tr:34,v:1035,sn:450,a:800,ls:800,lf:5,tp:5703,bs:4668,p:"None",approx:true,vis:"Cascade-crest snow; frequent fog and flat light.",cold:"Cold snaps to about 5°F."},
+"Cooper Spur":{t:"Mount Hood",mc:"Portland (1.5 hrs)",tr:10,v:350,sn:100,a:50,ls:50,lf:2,tp:4350,bs:4000,p:"None",approx:true,vis:"Small north-side Mt Hood area; foggy and flat in storms.",cold:"Cold snaps to about 5°F."},
+// Utah
+"Beaver Mountain":{t:"Garden City",mc:"Logan (30 min)",tr:48,v:1600,sn:400,a:828,ls:828,lf:5,tp:8860,bs:7232,p:"None",approx:true,vis:"Cold, dry Bear River Range powder; flat light in storms.",cold:"Cold snaps to about -15°F."},"Cherry Peak":{t:"Richmond",mc:"Logan (30 min)",tr:29,v:1265,sn:322,a:400,ls:400,lf:4,tp:6900,bs:5635,p:"None",approx:true,vis:"Cold, dry Cache Valley powder; flat light in storms.",cold:"Cold snaps to about -15°F."},"Nordic Valley":{t:"Eden",mc:"Ogden (30 min)",tr:40,v:960,sn:117,a:300,ls:300,lf:5,tp:6400,bs:5440,p:"None",approx:true,vis:"Cold Ogden-valley snow; night skiing with snowmaking.",cold:"Cold snaps to about -10°F."},
+// Wyoming
+"Hogadon Basin":{t:"Casper",mc:"Casper (20 min)",tr:28,v:600,sn:140,a:90,ls:90,lf:3,tp:8000,bs:7400,p:"None",approx:true,vis:"Sunny and windy on Casper Mountain; flat light in storms.",cold:"Cold snaps to about -20°F."},"White Pine":{t:"Pinedale",mc:"Jackson (1.75 hrs)",tr:25,v:1100,sn:150,a:370,ls:370,lf:3,tp:9500,bs:8400,p:"None",approx:true,vis:"Sunny Wind River skies; quiet and remote.",cold:"Cold snaps to about -20°F."},"Snowy Range":{t:"Centennial",mc:"Fort Collins (2 hrs)",tr:27,v:990,sn:250,a:250,ls:250,lf:5,tp:9663,bs:8673,p:"None",approx:true,vis:"Sunny and windy in the Snowy Range; flat light in storms.",cold:"Cold snaps to about -20°F."},"Sleeping Giant":{t:"Cody",mc:"Billings (2.5 hrs)",tr:24,v:810,sn:150,a:184,ls:184,lf:2,tp:7426,bs:6616,p:"None",approx:true,vis:"Sunny northwest-Wyoming skies; quiet and remote near Yellowstone.",cold:"Cold snaps to about -20°F."},
+// Alaska
+"Eaglecrest":{t:"Juneau",mc:"Juneau (20 min)",tr:36,v:1620,sn:320,a:640,ls:640,lf:3,tp:2600,bs:980,p:"Indy Pass",vis:"Coastal Alaska — often grey, snowy and socked-in with flat light.",cold:"Cold snaps to about 0°F."},"Hilltop Ski Area":{t:"Anchorage",mc:"Anchorage (15 min)",tr:12,v:294,sn:76,a:30,ls:30,lf:1,tp:540,bs:246,p:"None",approx:true,vis:"Coastal-Alaska skies; a family hill in Anchorage, short daylight.",cold:"Cold snaps to about 0°F."},"Arctic Valley":{t:"Anchorage",mc:"Anchorage (30 min)",tr:25,v:1214,sn:250,a:500,ls:500,lf:3,tp:4070,bs:2856,p:"None",approx:true,vis:"Cold Chugach-front snow; open bowls, frequent wind and flat light.",cold:"Cold snaps to about -5°F."},"Mt Eyak":{t:"Cordova",mc:"Cordova (5 min)",tr:12,v:800,sn:160,a:80,ls:80,lf:1,tp:800,bs:0,p:"None",approx:true,vis:"Deep coastal-Alaska snow; a vintage single chair, often socked-in.",cold:"Cold snaps to about 5°F."},
+// Nevada
+"Lee Canyon":{t:"Las Vegas",mc:"Las Vegas (45 min)",tr:29,v:860,sn:100,a:195,ls:195,lf:5,tp:9370,bs:8510,p:"Power Pass",approx:true,vis:"Sunny desert-mountain skies above Vegas; machine-snow assisted.",cold:"Cold snaps to about 5°F."},
+// Vermont
+"Burke Mountain":{t:"East Burke",mc:"Burlington (1.25 hrs)",tr:53,v:1988,sn:250,a:178,ls:178,lf:5,tp:3202,bs:1214,p:"None",vis:"Cold and snowy in the Northeast Kingdom; frequent cloud and flat light.",cold:"Cold snaps to about -25°F."},
+"Saskadena Six":{t:"Pomfret",mc:"Lebanon, NH (40 min)",tr:24,v:650,sn:120,a:100,ls:100,lf:3,tp:1550,bs:900,p:"None",approx:true,vis:"Cold central-Vermont snow; snowmaking-backed.",cold:"Cold snaps to about -20°F."},
+"Middlebury Snow Bowl":{t:"Hancock",mc:"Burlington (1 hr)",tr:17,v:1015,sn:120,a:110,ls:110,lf:3,tp:2650,bs:1635,p:"None",approx:true,vis:"Cold Green Mountain snow; flat light in storms.",cold:"Cold snaps to about -20°F."},
+// New Hampshire
+"Cranmore":{t:"North Conway",mc:"Portland, ME (1 hr)",tr:39,v:1200,sn:80,a:170,ls:170,lf:9,tp:1700,bs:500,p:"None",approx:true,vis:"Cold White Mountain valley; snowmaking-reliant.",cold:"Cold snaps to about -15°F."},
+"Gunstock":{t:"Gilford",mc:"Manchester (45 min)",tr:49,v:1300,sn:100,a:227,ls:227,lf:8,tp:2240,bs:940,p:"None",vis:"Cold Lakes Region snow with lake views; snowmaking-backed.",cold:"Cold snaps to about -15°F."},
+"Ragged Mountain":{t:"Danbury",mc:"Manchester (50 min)",tr:57,v:1250,sn:90,a:200,ls:200,lf:9,tp:2250,bs:1000,p:"None",approx:true,vis:"Cold central-NH snow; snowmaking-backed.",cold:"Cold snaps to about -15°F."},
+"Pats Peak":{t:"Henniker",mc:"Manchester (30 min)",tr:28,v:710,sn:70,a:110,ls:110,lf:11,tp:1460,bs:750,p:"None",approx:true,vis:"Cold southern-NH snow; heavy snowmaking.",cold:"Cold snaps to about -15°F."},
+"Crotched Mountain":{t:"Bennington",mc:"Manchester (45 min)",tr:25,v:875,sn:70,a:60,ls:60,lf:5,tp:1925,bs:1050,p:"Epic Pass",approx:true,vis:"Cold southern-NH snow; snowmaking-reliant.",cold:"Cold snaps to about -15°F."},
+"King Pine":{t:"Madison",mc:"Portland, ME (1 hr)",tr:17,v:350,sn:60,a:45,ls:45,lf:6,tp:1350,bs:1000,p:"None",approx:true,vis:"Cold White Mountain family hill; snowmaking-backed.",cold:"Cold snaps to about -15°F."},
+"Black Mountain (NH)":{t:"Jackson",mc:"Portland, ME (1.25 hrs)",tr:45,v:1100,sn:120,a:143,ls:143,lf:4,tp:3303,bs:1250,p:"Indy Pass",approx:true,vis:"Cold, sunny White Mountain pocket; snowmaking-backed.",cold:"Cold snaps to about -15°F."},
+"Dartmouth Skiway":{t:"Lyme",mc:"Manchester (1.5 hrs)",tr:30,v:968,sn:80,a:100,ls:100,lf:2,tp:1943,bs:975,p:"None",approx:true,vis:"Cold upper-valley snow; snowmaking-backed.",cold:"Cold snaps to about -15°F."},
+// Maine
+"Pleasant Mountain":{t:"Bridgton",mc:"Portland, ME (1 hr)",tr:45,v:1300,sn:110,a:249,ls:249,lf:5,tp:1900,bs:600,p:"None",approx:true,vis:"Cold western-Maine snow; snowmaking-backed.",cold:"Cold snaps to about -20°F."},
+"Mt Abram":{t:"Greenwood",mc:"Portland, ME (1.25 hrs)",tr:44,v:1150,sn:130,a:450,ls:450,lf:5,tp:2430,bs:1280,p:"None",approx:true,vis:"Cold western-Maine snow; local vibe, snowmaking-backed.",cold:"Cold snaps to about -20°F."},
+"Black Mountain of Maine":{t:"Rumford",mc:"Portland, ME (1.5 hrs)",tr:23,v:1150,sn:120,a:120,ls:120,lf:4,tp:2380,bs:1230,p:"None",approx:true,vis:"Cold western-Maine snow; affordable, snowmaking-backed.",cold:"Cold snaps to about -20°F."},
+"Camden Snow Bowl":{t:"Camden",mc:"Portland, ME (2 hrs)",tr:26,v:850,sn:50,a:105,ls:105,lf:3,tp:1080,bs:230,p:"None",approx:true,vis:"Cold coastal Maine — the only East-Coast area with ocean views; snowmaking.",cold:"Cold snaps to about -10°F."},
+"Big Rock":{t:"Mars Hill",mc:"Bangor (2 hrs)",tr:30,v:980,sn:100,a:90,ls:90,lf:3,tp:1500,bs:520,p:"None",approx:true,vis:"Cold far-northern-Maine snow; quiet and remote.",cold:"Cold snaps to about -20°F."},
+"Lost Valley":{t:"Auburn",mc:"Portland, ME (45 min)",tr:17,v:240,sn:80,a:55,ls:55,lf:4,tp:600,bs:360,p:"None",approx:true,vis:"Cold southern-Maine family hill; snowmaking-backed.",cold:"Cold snaps to about -15°F."},
+// New York
+"Bristol Mountain":{t:"Canandaigua",mc:"Rochester (45 min)",tr:39,v:1200,sn:120,a:138,ls:138,lf:6,tp:2210,bs:1010,p:"None",approx:true,vis:"Grey Finger Lakes skies; snowmaking plus lake-effect.",cold:"Cold snaps to about -10°F."},
+"Greek Peak":{t:"Cortland",mc:"Syracuse (45 min)",tr:45,v:950,sn:120,a:220,ls:220,lf:8,tp:2100,bs:1150,p:"None",approx:true,vis:"Grey central-NY skies; snowmaking plus lake-effect.",cold:"Cold snaps to about -15°F."},
+"Catamount":{t:"Hillsdale",mc:"Albany (1 hr)",tr:36,v:1000,sn:80,a:110,ls:110,lf:7,tp:2000,bs:1000,p:"None",approx:true,vis:"Cold Berkshires-border snow; snowmaking-backed.",cold:"Cold snaps to about -10°F."},
+"Swain":{t:"Swain",mc:"Rochester (1.25 hrs)",tr:30,v:650,sn:60,a:35,ls:35,lf:5,tp:2100,bs:1450,p:"None",approx:true,vis:"Grey western-NY skies; snowmaking-reliant.",cold:"Cold snaps to about -10°F."},
+"Snow Ridge":{t:"Turin",mc:"Utica (1 hr)",tr:22,v:500,sn:250,a:130,ls:130,lf:4,tp:1900,bs:1400,p:"None",approx:true,vis:"Big Tug Hill lake-effect; frequently grey and snowing.",cold:"Cold snaps to about -15°F."},
+"Titus Mountain":{t:"Malone",mc:"Montreal (1.25 hrs)",tr:50,v:1200,sn:90,a:80,ls:80,lf:9,tp:2200,bs:1000,p:"None",approx:true,vis:"Cold North-Country snow; snowmaking-backed.",cold:"Cold snaps to about -20°F."},
+"West Mountain":{t:"Queensbury",mc:"Albany (50 min)",tr:30,v:1010,sn:60,a:118,ls:118,lf:5,tp:1470,bs:460,p:"None",approx:true,vis:"Cold Adirondack-edge snow; snowmaking-reliant.",cold:"Cold snaps to about -15°F."},
+"Song Mountain":{t:"Tully",mc:"Syracuse (40 min)",tr:24,v:700,sn:130,a:140,ls:140,lf:4,tp:1960,bs:1260,p:"None",approx:true,vis:"Grey central-NY skies; lake-effect plus snowmaking.",cold:"Cold snaps to about -15°F."},
+"Labrador Mountain":{t:"Truxton",mc:"Syracuse (45 min)",tr:22,v:700,sn:130,a:120,ls:120,lf:5,tp:2080,bs:1380,p:"None",approx:true,vis:"Grey central-NY skies; lake-effect plus snowmaking.",cold:"Cold snaps to about -15°F."},
+"Kissing Bridge":{t:"Glenwood",mc:"Buffalo (45 min)",tr:39,v:550,sn:180,a:140,ls:140,lf:10,tp:1755,bs:1205,p:"None",approx:true,vis:"Heavy Lake Erie lake-effect; frequently grey and snowing.",cold:"Cold snaps to about -10°F."},
+"HoliMont":{t:"Ellicottville",mc:"Buffalo (1 hr)",tr:52,v:700,sn:180,a:135,ls:135,lf:8,tp:2300,bs:1600,p:"None",approx:true,vis:"Lake Erie lake-effect; private club, frequently grey and snowing.",cold:"Cold snaps to about -10°F."},
+"McCauley Mountain":{t:"Old Forge",mc:"Utica (1.25 hrs)",tr:21,v:633,sn:200,a:50,ls:50,lf:5,tp:2300,bs:1667,p:"None",approx:true,vis:"Adirondack lake-effect; one of NY's snowiest, often grey.",cold:"Cold snaps to about -20°F."},
+"Oak Mountain":{t:"Speculator",mc:"Albany (1.25 hrs)",tr:22,v:650,sn:120,a:75,ls:75,lf:2,tp:2700,bs:2050,p:"None",approx:true,vis:"Cold central-Adirondack snow; snowmaking-backed.",cold:"Cold snaps to about -20°F."},
+"Royal Mountain":{t:"Johnstown",mc:"Albany (1 hr)",tr:14,v:550,sn:120,a:60,ls:60,lf:3,tp:2400,bs:1850,p:"None",approx:true,vis:"Cold southern-Adirondack snow; snowmaking-backed.",cold:"Cold snaps to about -15°F."},
+"Thunder Ridge":{t:"Patterson",mc:"New York (1.25 hrs)",tr:30,v:600,sn:40,a:100,ls:100,lf:4,tp:1150,bs:550,p:"None",approx:true,vis:"Cold lower-Hudson snow; 100% snowmaking.",cold:"Cold snaps to about -5°F."},
+"Holiday Mountain":{t:"Monticello",mc:"New York (1.5 hrs)",tr:14,v:400,sn:40,a:37,ls:37,lf:4,tp:1500,bs:1100,p:"None",approx:true,vis:"Cold Catskills-edge snow; snowmaking-reliant.",cold:"Cold snaps to about -5°F."},
+"Willard Mountain":{t:"Greenwich",mc:"Albany (40 min)",tr:16,v:505,sn:60,a:32,ls:32,lf:3,tp:805,bs:300,p:"None",approx:true,vis:"Cold eastern-NY snow; snowmaking-reliant.",cold:"Cold snaps to about -15°F."},
+// Massachusetts
+"Wachusett Mountain":{t:"Princeton",mc:"Worcester (30 min)",tr:27,v:1000,sn:100,a:105,ls:105,lf:5,tp:2006,bs:1006,p:"None",approx:true,vis:"Cold central-Mass snow; heavy snowmaking.",cold:"Cold snaps to about -10°F."},
+"Jiminy Peak":{t:"Hancock",mc:"Albany (45 min)",tr:45,v:1140,sn:90,a:167,ls:167,lf:9,tp:2380,bs:1240,p:"None",approx:true,vis:"Cold Berkshires snow; snowmaking-backed.",cold:"Cold snaps to about -10°F."},
+"Berkshire East":{t:"Charlemont",mc:"Springfield (1 hr)",tr:45,v:1180,sn:90,a:180,ls:180,lf:5,tp:1841,bs:661,p:"None",approx:true,vis:"Cold western-Mass snow; snowmaking-backed.",cold:"Cold snaps to about -10°F."},
+"Bousquet":{t:"Pittsfield",mc:"Albany (1 hr)",tr:24,v:750,sn:83,a:200,ls:200,lf:4,tp:1875,bs:1125,p:"None",approx:true,vis:"Cold Berkshires snow; snowmaking-reliant.",cold:"Cold snaps to about -10°F."},
+"Butternut":{t:"Great Barrington",mc:"Albany (1 hr)",tr:22,v:1000,sn:70,a:110,ls:110,lf:8,tp:1800,bs:800,p:"None",approx:true,vis:"Cold southern-Berkshires snow; snowmaking-backed.",cold:"Cold snaps to about -10°F."},
+"Nashoba Valley":{t:"Westford",mc:"Boston (45 min)",tr:17,v:240,sn:60,a:30,ls:30,lf:11,tp:490,bs:250,p:"None",approx:true,vis:"Cold eastern-Mass snow; 100% snowmaking.",cold:"Cold snaps to about -10°F."},
+"Blue Hills":{t:"Canton",mc:"Boston (20 min)",tr:12,v:309,sn:50,a:60,ls:60,lf:4,tp:635,bs:326,p:"None",approx:true,vis:"Cold Boston-area snow; snowmaking-reliant.",cold:"Cold snaps to about -5°F."},
+// Connecticut
+"Mohawk Mountain":{t:"Cornwall",mc:"Hartford (1 hr)",tr:26,v:650,sn:60,a:107,ls:107,lf:5,tp:1600,bs:950,p:"Indy Pass",approx:true,vis:"Cold Litchfield Hills snow; snowmaking-reliant.",cold:"Cold snaps to about -5°F."},
+"Mount Southington":{t:"Southington",mc:"Hartford (30 min)",tr:14,v:425,sn:50,a:51,ls:51,lf:5,tp:525,bs:100,p:"None",approx:true,vis:"Cold central-CT snow; 100% snowmaking.",cold:"Cold snaps to about 0°F."},
+"Ski Sundown":{t:"New Hartford",mc:"Hartford (45 min)",tr:16,v:625,sn:60,a:65,ls:65,lf:5,tp:1075,bs:450,p:"None",approx:true,vis:"Cold northwest-CT snow; snowmaking-reliant.",cold:"Cold snaps to about -5°F."},
+"Powder Ridge (CT)":{t:"Middlefield",mc:"New Haven (30 min)",tr:14,v:500,sn:50,a:40,ls:40,lf:4,tp:740,bs:240,p:"None",approx:true,vis:"Cold central-CT snow; snowmaking-reliant.",cold:"Cold snaps to about 0°F."},
+// Pennsylvania
+"Seven Springs":{t:"Seven Springs",mc:"Pittsburgh (1.25 hrs)",tr:33,v:750,sn:120,a:285,ls:285,lf:14,tp:2994,bs:2240,p:"Epic Pass",approx:true,vis:"Grey Laurel Highlands skies; big snowmaking.",cold:"Cold snaps to about -5°F."},
+"Hidden Valley (PA)":{t:"Hidden Valley",mc:"Pittsburgh (1.25 hrs)",tr:26,v:610,sn:120,a:110,ls:110,lf:8,tp:2850,bs:2240,p:"Epic Pass",approx:true,vis:"Grey Laurel Highlands skies; snowmaking-reliant.",cold:"Cold snaps to about -5°F."},
+"Camelback":{t:"Tannersville",mc:"Allentown (45 min)",tr:39,v:800,sn:50,a:166,ls:166,lf:15,tp:2050,bs:1250,p:"None",approx:true,vis:"Grey Pocono skies; 100% snowmaking.",cold:"Cold snaps to about -5°F."},
+"Blue Mountain (PA)":{t:"Palmerton",mc:"Allentown (40 min)",tr:40,v:1082,sn:33,a:171,ls:171,lf:16,tp:1600,bs:518,p:"None",approx:true,vis:"Grey Pocono skies; PA's biggest vertical, heavy snowmaking.",cold:"Cold snaps to about -5°F."},
+"Jack Frost":{t:"White Haven",mc:"Allentown (45 min)",tr:20,v:600,sn:50,a:104,ls:104,lf:9,tp:2000,bs:1400,p:"Epic Pass",approx:true,vis:"Grey Pocono skies; snowmaking-reliant.",cold:"Cold snaps to about -5°F."},
+"Big Boulder":{t:"Lake Harmony",mc:"Allentown (45 min)",tr:16,v:475,sn:50,a:55,ls:55,lf:8,tp:2175,bs:1700,p:"Epic Pass",approx:true,vis:"Grey Pocono skies; snowmaking-reliant.",cold:"Cold snaps to about -5°F."},
+"Montage Mountain":{t:"Scranton",mc:"Scranton (15 min)",tr:26,v:1000,sn:50,a:140,ls:140,lf:6,tp:1960,bs:960,p:"None",approx:true,vis:"Grey northeast-PA skies; snowmaking-reliant.",cold:"Cold snaps to about -5°F."},
+"Elk Mountain":{t:"Union Dale",mc:"Scranton (45 min)",tr:27,v:925,sn:60,a:180,ls:180,lf:6,tp:2693,bs:1768,p:"None",approx:true,vis:"Grey northeast-PA skies; snowmaking-backed.",cold:"Cold snaps to about -10°F."},
+"Shawnee Mountain":{t:"Shawnee on Delaware",mc:"Allentown (1 hr)",tr:23,v:700,sn:50,a:125,ls:125,lf:9,tp:1350,bs:650,p:"None",approx:true,vis:"Grey Pocono skies; family-focused, 100% snowmaking.",cold:"Cold snaps to about -5°F."},
+"Bear Creek":{t:"Macungie",mc:"Allentown (30 min)",tr:21,v:510,sn:50,a:86,ls:86,lf:7,tp:1100,bs:590,p:"None",approx:true,vis:"Grey eastern-PA skies; 100% snowmaking.",cold:"Cold snaps to about -5°F."},
+"Whitetail":{t:"Mercersburg",mc:"Hagerstown (30 min)",tr:23,v:935,sn:50,a:109,ls:109,lf:9,tp:1800,bs:865,p:"Epic Pass",approx:true,vis:"Grey south-central-PA skies; snowmaking-reliant.",cold:"Cold snaps to about 0°F."},
+"Liberty Mountain":{t:"Carroll Valley",mc:"Harrisburg (1 hr)",tr:16,v:620,sn:50,a:100,ls:100,lf:9,tp:1190,bs:570,p:"Epic Pass",approx:true,vis:"Grey south-central-PA skies; snowmaking-reliant.",cold:"Cold snaps to about 0°F."},
+"Ski Roundtop":{t:"Lewisberry",mc:"Harrisburg (30 min)",tr:20,v:600,sn:50,a:100,ls:100,lf:9,tp:1355,bs:755,p:"Epic Pass",approx:true,vis:"Grey south-central-PA skies; snowmaking-reliant.",cold:"Cold snaps to about 0°F."},
+"Blue Knob":{t:"Claysburg",mc:"Altoona (45 min)",tr:34,v:1072,sn:120,a:100,ls:100,lf:5,tp:3172,bs:2100,p:"None",approx:true,vis:"Grey Allegheny high country; PA's highest, often foggy.",cold:"Cold snaps to about -10°F."},
+"Tussey Mountain":{t:"Boalsburg",mc:"State College (15 min)",tr:8,v:500,sn:45,a:40,ls:40,lf:4,tp:1900,bs:1400,p:"None",approx:true,vis:"Grey central-PA skies; snowmaking-reliant.",cold:"Cold snaps to about -5°F."},
+// New Jersey
+"Mountain Creek":{t:"Vernon",mc:"New York (1 hr)",tr:46,v:1040,sn:65,a:167,ls:167,lf:8,tp:1480,bs:440,p:"None",approx:true,vis:"Grey northern-NJ skies; heavy snowmaking.",cold:"Cold snaps to about -5°F."},"Campgaw Mountain":{t:"Mahwah",mc:"New York (45 min)",tr:7,v:250,sn:30,a:25,ls:25,lf:4,tp:760,bs:510,p:"None",approx:true,vis:"Grey NYC-metro skies; 100% snowmaking.",cold:"Cold snaps to about 5°F."},
+// Maryland
+"Wisp":{t:"McHenry",mc:"Pittsburgh (2 hrs)",tr:33,v:700,sn:65,a:172,ls:172,lf:12,tp:3115,bs:2415,p:"None",approx:true,vis:"Grey Allegheny-plateau skies; snowmaking-reliant.",cold:"Cold snaps to about -10°F."},
+// West Virginia
+"Canaan Valley":{t:"Davis",mc:"Pittsburgh (3 hrs)",tr:47,v:850,sn:160,a:95,ls:95,lf:3,tp:4280,bs:3430,p:"None",approx:true,vis:"High Allegheny cold pocket; frequent fog and upslope snow.",cold:"Cold snaps to about -10°F."},"Timberline Mountain":{t:"Davis",mc:"Pittsburgh (3 hrs)",tr:22,v:1000,sn:150,a:100,ls:100,lf:3,tp:4268,bs:3268,p:"None",approx:true,vis:"High Allegheny cold pocket; fog, rime and upslope snow.",cold:"Cold snaps to about -10°F."},"Winterplace":{t:"Ghent",mc:"Charleston, WV (1 hr)",tr:27,v:603,sn:80,a:90,ls:90,lf:9,tp:3600,bs:2997,p:"None",approx:true,vis:"Grey southern-WV skies; 100% snowmaking.",cold:"Cold snaps to about -5°F."},
+// Virginia
+"Wintergreen":{t:"Nellysford",mc:"Charlottesville (45 min)",tr:24,v:1003,sn:40,a:125,ls:125,lf:6,tp:3515,bs:2512,p:"None",approx:true,vis:"Blue Ridge skies, sun and fog; heavy snowmaking.",cold:"Cold snaps to about 5°F."},"Massanutten":{t:"McGaheysville",mc:"Harrisonburg (20 min)",tr:14,v:1110,sn:35,a:70,ls:70,lf:6,tp:2925,bs:1815,p:"None",approx:true,vis:"Blue Ridge skies; VA's biggest vertical, heavy snowmaking.",cold:"Cold snaps to about 5°F."},"Bryce Resort":{t:"Basye",mc:"Harrisonburg (40 min)",tr:8,v:500,sn:30,a:25,ls:25,lf:5,tp:1750,bs:1250,p:"None",approx:true,vis:"Blue Ridge skies; small and family-focused, 100% snowmaking.",cold:"Cold snaps to about 10°F."},
+// Michigan
+"Boyne Mountain":{t:"Boyne Falls",mc:"Traverse City (1 hr)",tr:60,v:500,sn:140,a:415,ls:415,lf:12,tp:1120,bs:620,p:"None",approx:true,vis:"Grey northern-Michigan skies; snowmaking plus lake-effect.",cold:"Cold snaps to about -10°F."},"The Highlands (Boyne)":{t:"Harbor Springs",mc:"Traverse City (1.25 hrs)",tr:55,v:552,sn:140,a:435,ls:435,lf:8,tp:1320,bs:768,p:"None",approx:true,vis:"Grey northern-Michigan skies; snowmaking plus lake-effect.",cold:"Cold snaps to about -10°F."},"Crystal Mountain (MI)":{t:"Thompsonville",mc:"Traverse City (45 min)",tr:58,v:375,sn:132,a:102,ls:102,lf:8,tp:1132,bs:757,p:"None",approx:true,vis:"Grey northern-Michigan skies; snowmaking-reliant.",cold:"Cold snaps to about -10°F."},"Nub's Nob":{t:"Harbor Springs",mc:"Traverse City (1.25 hrs)",tr:53,v:427,sn:140,a:250,ls:250,lf:10,tp:1230,bs:803,p:"None",approx:true,vis:"Grey northern-Michigan skies; renowned snowmaking.",cold:"Cold snaps to about -10°F."},"Mount Bohemia":{t:"Mohawk",mc:"Houghton (1 hr)",tr:95,v:823,sn:273,a:415,ls:415,lf:2,tp:1460,bs:637,p:"None",vis:"Deep Lake Superior powder; ungroomed, expert-only, often socked-in.",cold:"Cold snaps to about -15°F."},"Marquette Mountain":{t:"Marquette",mc:"Marquette (5 min)",tr:25,v:600,sn:140,a:169,ls:169,lf:4,tp:1340,bs:740,p:"None",approx:true,vis:"Lake Superior snow; frequently grey and snowing.",cold:"Cold snaps to about -15°F."},"Pine Mountain":{t:"Iron Mountain",mc:"Green Bay (2 hrs)",tr:26,v:500,sn:130,a:75,ls:75,lf:5,tp:1300,bs:800,p:"None",approx:true,vis:"Lake-effect UP snow; snowmaking-backed.",cold:"Cold snaps to about -15°F."},"Big Powderhorn":{t:"Bessemer",mc:"Duluth (1.75 hrs)",tr:45,v:600,sn:200,a:253,ls:253,lf:9,tp:1600,bs:1000,p:"None",approx:true,vis:"Deep Lake Superior lake-effect; frequently grey and snowing.",cold:"Cold snaps to about -15°F."},"Indianhead Mountain":{t:"Wakefield",mc:"Duluth (1.75 hrs)",tr:29,v:638,sn:200,a:195,ls:195,lf:9,tp:1850,bs:1212,p:"None",approx:true,vis:"Deep Lake Superior lake-effect; frequently grey and snowing.",cold:"Cold snaps to about -15°F."},"Blackjack":{t:"Bessemer",mc:"Duluth (1.75 hrs)",tr:20,v:465,sn:200,a:100,ls:100,lf:6,tp:1500,bs:1035,p:"None",approx:true,vis:"Deep Lake Superior lake-effect; frequently grey and snowing.",cold:"Cold snaps to about -15°F."},"Ski Brule":{t:"Iron River",mc:"Green Bay (2.5 hrs)",tr:17,v:500,sn:160,a:60,ls:60,lf:11,tp:1480,bs:980,p:"None",approx:true,vis:"Lake-effect UP snow; long season, snowmaking-backed.",cold:"Cold snaps to about -15°F."},"Caberfae Peaks":{t:"Cadillac",mc:"Grand Rapids (1.5 hrs)",tr:45,v:485,sn:144,a:253,ls:253,lf:5,tp:1725,bs:1240,p:"None",approx:true,vis:"Grey northern-Michigan skies; snowmaking-backed.",cold:"Cold snaps to about -10°F."},"Shanty Creek":{t:"Bellaire",mc:"Traverse City (45 min)",tr:53,v:450,sn:130,a:100,ls:100,lf:6,tp:1130,bs:680,p:"None",approx:true,vis:"Grey northern-Michigan skies; snowmaking-reliant.",cold:"Cold snaps to about -10°F."},"Treetops Resort":{t:"Gaylord",mc:"Gaylord (10 min)",tr:23,v:225,sn:130,a:50,ls:50,lf:3,tp:1390,bs:1165,p:"None",approx:true,vis:"Grey northern-Michigan skies; snowmaking-reliant.",cold:"Cold snaps to about -10°F."},"Cannonsburg":{t:"Cannonsburg",mc:"Grand Rapids (20 min)",tr:21,v:250,sn:80,a:100,ls:100,lf:5,tp:900,bs:650,p:"None",approx:true,vis:"Grey western-Michigan skies; 100% snowmaking.",cold:"Cold snaps to about -10°F."},"Pine Knob":{t:"Clarkston",mc:"Detroit (45 min)",tr:17,v:300,sn:40,a:80,ls:80,lf:9,tp:1150,bs:850,p:"None",approx:true,vis:"Grey southeast-Michigan skies; 100% snowmaking.",cold:"Cold snaps to about -10°F."},"Mount Brighton":{t:"Brighton",mc:"Detroit (45 min)",tr:24,v:230,sn:40,a:130,ls:130,lf:5,tp:1140,bs:910,p:"Epic Pass",approx:true,vis:"Grey southeast-Michigan skies; 100% snowmaking.",cold:"Cold snaps to about -10°F."},"Bittersweet":{t:"Otsego",mc:"Grand Rapids (45 min)",tr:20,v:350,sn:60,a:100,ls:100,lf:8,tp:950,bs:600,p:"None",approx:true,vis:"Grey western-Michigan skies; 100% snowmaking.",cold:"Cold snaps to about -10°F."},
+// Wisconsin
+"Granite Peak":{t:"Wausau",mc:"Wausau (10 min)",tr:75,v:700,sn:50,a:400,ls:400,lf:7,tp:1940,bs:1240,p:"None",approx:true,vis:"Grey central-Wisconsin skies; big snowmaking.",cold:"Cold snaps to about -20°F."},
+"Cascade Mountain":{t:"Portage",mc:"Madison (45 min)",tr:50,v:460,sn:45,a:175,ls:175,lf:7,tp:1240,bs:780,p:"None",approx:true,vis:"Grey south-central-Wisconsin skies; 100% snowmaking.",cold:"Cold snaps to about -15°F."},
+"Devil's Head":{t:"Merrimac",mc:"Madison (50 min)",tr:30,v:500,sn:45,a:120,ls:120,lf:9,tp:1300,bs:800,p:"None",approx:true,vis:"Grey south-central-Wisconsin skies; snowmaking-reliant.",cold:"Cold snaps to about -15°F."},
+"Tyrol Basin":{t:"Mount Horeb",mc:"Madison (40 min)",tr:21,v:300,sn:45,a:40,ls:40,lf:5,tp:1320,bs:1020,p:"None",approx:true,vis:"Grey southern-Wisconsin skies; 100% snowmaking.",cold:"Cold snaps to about -15°F."},
+"Whitecap Mountains":{t:"Upson",mc:"Duluth (2 hrs)",tr:43,v:400,sn:200,a:400,ls:400,lf:5,tp:1750,bs:1350,p:"None",approx:true,vis:"Lake Superior snowbelt; frequently grey and snowing.",cold:"Cold snaps to about -20°F."},
+"Trollhaugen":{t:"Dresser",mc:"Minneapolis (1 hr)",tr:24,v:260,sn:50,a:70,ls:70,lf:9,tp:1180,bs:920,p:"None",approx:true,vis:"Grey western-Wisconsin skies; 100% snowmaking.",cold:"Cold snaps to about -20°F."},
+"Nordic Mountain":{t:"Wild Rose",mc:"Green Bay (1.25 hrs)",tr:17,v:265,sn:45,a:40,ls:40,lf:5,tp:1265,bs:1000,p:"None",approx:true,vis:"Grey central-Wisconsin skies; snowmaking-reliant.",cold:"Cold snaps to about -15°F."},
+"Alpine Valley (WI)":{t:"Elkhorn",mc:"Milwaukee (1 hr)",tr:20,v:388,sn:45,a:90,ls:90,lf:12,tp:1188,bs:800,p:"None",approx:true,vis:"Grey southeast-Wisconsin skies; 100% snowmaking.",cold:"Cold snaps to about -10°F."},
+"Mount La Crosse":{t:"La Crosse",mc:"La Crosse (15 min)",tr:19,v:516,sn:45,a:75,ls:75,lf:5,tp:1166,bs:650,p:"None",approx:true,vis:"Grey Mississippi-bluff skies; snowmaking-reliant.",cold:"Cold snaps to about -15°F."},
+// Minnesota
+"Lutsen Mountains":{t:"Lutsen",mc:"Duluth (1.5 hrs)",tr:95,v:825,sn:120,a:470,ls:470,lf:7,tp:1690,bs:865,p:"None",vis:"Lake Superior snow; flat light during storms, sweeping lake views.",cold:"Cold snaps to about -25°F."},"Spirit Mountain":{t:"Duluth",mc:"Duluth (15 min)",tr:22,v:700,sn:50,a:200,ls:200,lf:8,tp:1390,bs:690,p:"None",approx:true,vis:"Grey Lake Superior skies above Duluth; snowmaking-reliant.",cold:"Cold snaps to about -25°F."},"Giants Ridge":{t:"Biwabik",mc:"Duluth (1.25 hrs)",tr:35,v:500,sn:50,a:202,ls:202,lf:7,tp:1140,bs:640,p:"None",approx:true,vis:"Grey Iron Range skies; snowmaking-reliant.",cold:"Cold snaps to about -30°F."},"Buck Hill":{t:"Burnsville",mc:"Minneapolis (30 min)",tr:15,v:310,sn:50,a:45,ls:45,lf:9,tp:1206,bs:896,p:"None",approx:true,vis:"Grey Twin Cities skies; 100% snowmaking.",cold:"Cold snaps to about -20°F."},
+"Afton Alps":{t:"Hastings",mc:"Minneapolis (40 min)",tr:48,v:350,sn:50,a:250,ls:250,lf:18,tp:1050,bs:700,p:"Epic Pass",approx:true,vis:"Grey St. Croix valley skies; heavy snowmaking.",cold:"Cold snaps to about -20°F."},
+"Welch Village":{t:"Welch",mc:"Minneapolis (1 hr)",tr:60,v:360,sn:50,a:140,ls:140,lf:9,tp:1010,bs:650,p:"None",approx:true,vis:"Grey Cannon-valley skies; snowmaking-reliant.",cold:"Cold snaps to about -20°F."},
+"Wild Mountain":{t:"Taylors Falls",mc:"Minneapolis (1 hr)",tr:25,v:300,sn:50,a:100,ls:100,lf:6,tp:1050,bs:750,p:"None",approx:true,vis:"Grey St. Croix valley skies; 100% snowmaking.",cold:"Cold snaps to about -20°F."},
+"Powder Ridge (MN)":{t:"Kimball",mc:"St. Cloud (30 min)",tr:15,v:290,sn:50,a:50,ls:50,lf:5,tp:1290,bs:1000,p:"None",approx:true,vis:"Grey central-Minnesota skies; snowmaking-reliant.",cold:"Cold snaps to about -25°F."},
+"Mount Kato":{t:"Mankato",mc:"Mankato (5 min)",tr:19,v:240,sn:50,a:55,ls:55,lf:10,tp:1140,bs:900,p:"None",approx:true,vis:"Grey southern-Minnesota skies; 100% snowmaking.",cold:"Cold snaps to about -25°F."},
+// Ohio
+"Mad River Mountain":{t:"Bellefontaine",mc:"Columbus (1 hr)",tr:23,v:300,sn:36,a:141,ls:141,lf:12,tp:1460,bs:1160,p:"Epic Pass",approx:true,vis:"Grey Ohio skies; 100% snowmaking-covered.",cold:"Cold snaps to about -5°F."},"Snow Trails":{t:"Mansfield",mc:"Columbus (1.25 hrs)",tr:18,v:300,sn:36,a:80,ls:80,lf:8,tp:1475,bs:1175,p:"None",approx:true,vis:"Grey Ohio skies; snowmaking-reliant.",cold:"Cold snaps to about -5°F."},"Boston Mills Brandywine":{t:"Peninsula",mc:"Cleveland (30 min)",tr:19,v:240,sn:50,a:80,ls:80,lf:18,tp:1170,bs:930,p:"Epic Pass",approx:true,vis:"Grey lake-effect skies; snowmaking-reliant.",cold:"Cold snaps to about -5°F."},"Alpine Valley (OH)":{t:"Chesterland",mc:"Cleveland (40 min)",tr:8,v:230,sn:35,a:72,ls:72,lf:5,tp:1230,bs:1000,p:"None",approx:true,vis:"Grey lake-effect skies; 100% snowmaking.",cold:"Cold snaps to about -5°F."},
+// Indiana
+"Paoli Peaks":{t:"Paoli",mc:"Louisville (1 hr)",tr:15,v:300,sn:23,a:65,ls:65,lf:8,tp:940,bs:640,p:"Epic Pass",approx:true,vis:"Grey southern-Indiana skies; 100% snowmaking.",cold:"Cold snaps to about 5°F."},"Perfect North Slopes":{t:"Lawrenceburg",mc:"Cincinnati (45 min)",tr:23,v:400,sn:20,a:100,ls:100,lf:12,tp:1000,bs:600,p:"None",approx:true,vis:"Grey Ohio-valley skies; 100% snowmaking.",cold:"Cold snaps to about 0°F."},
+// Illinois
+"Chestnut Mountain":{t:"Galena",mc:"Rockford (1.5 hrs)",tr:19,v:475,sn:30,a:220,ls:220,lf:7,tp:1080,bs:605,p:"Indy Pass",approx:true,vis:"Grey Mississippi-bluff skies; snowmaking-reliant.",cold:"Cold snaps to about -10°F."},"Ski Snowstar":{t:"Andalusia",mc:"Davenport (20 min)",tr:15,v:340,sn:30,a:40,ls:40,lf:6,tp:740,bs:400,p:"None",approx:true,vis:"Grey Mississippi-valley skies; snowmaking-reliant.",cold:"Cold snaps to about -5°F."},
+// Iowa
+"Sundown Mountain":{t:"Dubuque",mc:"Dubuque (15 min)",tr:21,v:475,sn:30,a:40,ls:40,lf:5,tp:1000,bs:525,p:"None",approx:true,vis:"Grey Mississippi-valley skies; snowmaking-reliant.",cold:"Cold snaps to about -10°F."},"Seven Oaks":{t:"Boone",mc:"Des Moines (45 min)",tr:11,v:230,sn:25,a:30,ls:30,lf:4,tp:1100,bs:870,p:"None",approx:true,vis:"Grey central-Iowa skies; snowmaking-reliant.",cold:"Cold snaps to about -10°F."},"Mt Crescent":{t:"Crescent",mc:"Omaha (30 min)",tr:14,v:300,sn:30,a:50,ls:50,lf:4,tp:1200,bs:900,p:"None",approx:true,vis:"Grey Loess Hills skies; snowmaking-reliant.",cold:"Cold snaps to about -10°F."},
+// Missouri
+"Hidden Valley (MO)":{t:"Wildwood",mc:"St. Louis (30 min)",tr:14,v:310,sn:15,a:60,ls:60,lf:5,tp:760,bs:450,p:"Epic Pass",approx:true,vis:"Grey Missouri skies; 100% snowmaking.",cold:"Cold snaps to about 0°F."},"Snow Creek":{t:"Weston",mc:"Kansas City (1 hr)",tr:12,v:300,sn:15,a:50,ls:50,lf:5,tp:1050,bs:750,p:"Epic Pass",approx:true,vis:"Grey Missouri-River-bluff skies; 100% snowmaking.",cold:"Cold snaps to about 0°F."},
+// North Dakota
+"Bottineau Winter Park":{t:"Bottineau",mc:"Minot (1.25 hrs)",tr:9,v:200,sn:70,a:17,ls:17,lf:6,tp:2200,bs:2000,p:"None",approx:true,vis:"Cold, dry Turtle Mountain snow; snowmaking-backed.",cold:"Cold snaps to about -30°F."},"Huff Hills":{t:"Mandan",mc:"Bismarck (30 min)",tr:16,v:425,sn:50,a:50,ls:50,lf:4,tp:2000,bs:1575,p:"None",approx:true,vis:"Cold, dry Missouri-bluff snow; snowmaking-backed.",cold:"Cold snaps to about -30°F."},
+// South Dakota
+"Terry Peak":{t:"Lead",mc:"Rapid City (1 hr)",tr:28,v:1043,sn:150,a:375,ls:375,lf:4,tp:6978,bs:5935,p:"Indy Pass",vis:"Cold Black Hills snow; sunny between storms, snowmaking.",cold:"Cold snaps to about -15°F."},"Great Bear":{t:"Sioux Falls",mc:"Sioux Falls (15 min)",tr:17,v:175,sn:40,a:35,ls:35,lf:4,tp:1600,bs:1425,p:"None",approx:true,vis:"Cold eastern-SD skies; 100% snowmaking.",cold:"Cold snaps to about -15°F."},
+// North Carolina
+"Beech Mountain":{t:"Beech Mountain",mc:"Charlotte (2 hrs)",tr:17,v:830,sn:90,a:95,ls:95,lf:9,tp:5506,bs:4675,p:"None",approx:true,vis:"Cloudy southern-Appalachian peak; fog, rime and snowmaking.",cold:"Cold snaps to about 0°F."},
+"Sugar Mountain":{t:"Sugar Mountain",mc:"Charlotte (2 hrs)",tr:21,v:1200,sn:78,a:115,ls:115,lf:7,tp:5300,bs:4100,p:"None",approx:true,vis:"Cloudy Blue Ridge skies; fog, rime and heavy snowmaking.",cold:"Cold snaps to about 0°F."},
+"Appalachian Ski Mountain":{t:"Blowing Rock",mc:"Charlotte (2 hrs)",tr:12,v:365,sn:65,a:40,ls:40,lf:5,tp:4000,bs:3635,p:"None",approx:true,vis:"Cloudy Blue Ridge skies; 100% snowmaking.",cold:"Cold snaps to about 5°F."},
+"Cataloochee":{t:"Maggie Valley",mc:"Asheville (45 min)",tr:18,v:740,sn:65,a:50,ls:50,lf:5,tp:5400,bs:4660,p:"None",approx:true,vis:"Cloudy Smoky Mountain skies; fog and snowmaking.",cold:"Cold snaps to about 5°F."},
+"Wolf Ridge":{t:"Mars Hill",mc:"Asheville (45 min)",tr:25,v:700,sn:65,a:82,ls:82,lf:4,tp:4700,bs:4000,p:"None",approx:true,vis:"Cloudy Appalachian skies; snowmaking-reliant.",cold:"Cold snaps to about 5°F."},
+"Sapphire Valley":{t:"Sapphire",mc:"Asheville (1 hr)",tr:4,v:425,sn:60,a:12,ls:12,lf:3,tp:3025,bs:2600,p:"None",approx:true,vis:"Cloudy Appalachian skies; small, 100% snowmaking.",cold:"Cold snaps to about 10°F."},
+// Tennessee
+"Ober Mountain":{t:"Gatlinburg",mc:"Knoxville (1 hr)",tr:10,v:600,sn:35,a:35,ls:35,lf:3,tp:3300,bs:2700,p:"None",approx:true,vis:"Cloudy Smoky Mountain skies; snowmaking-reliant.",cold:"Cold snaps to about 10°F."},
+// British Columbia
+"Cypress Mountain":{t:"West Vancouver",mc:"Vancouver (30 min)",tr:61,v:1750,sn:350,a:600,ls:600,lf:9,tp:4790,bs:3040,p:"None",approx:true,vis:"Coastal cloud and fog; flat light and rain possible at base, Vancouver views.",cold:"Mild; cold snaps to about 15°F."},
+"Grouse Mountain":{t:"North Vancouver",mc:"Vancouver (20 min)",tr:33,v:1312,sn:280,a:212,ls:212,lf:4,tp:4100,bs:2788,p:"None",approx:true,vis:"Coastal cloud; flat light and rain possible, spectacular city views.",cold:"Mild; cold snaps to about 15°F."},
+"Mount Seymour":{t:"North Vancouver",mc:"Vancouver (30 min)",tr:40,v:1083,sn:380,a:200,ls:200,lf:4,tp:4760,bs:3677,p:"None",approx:true,vis:"Coastal cloud and fog; frequent flat light, park-focused.",cold:"Mild; cold snaps to about 15°F."},
+"Whitewater":{t:"Nelson",mc:"Spokane (3.5 hrs)",tr:113,v:2014,sn:480,a:1367,ls:1367,lf:5,tp:7362,bs:5348,p:"None",vis:"Deep, dry interior powder; frequently snowing and socked-in.",cold:"Cold snaps to about -15°F."},
+"Apex Mountain":{t:"Penticton",mc:"Penticton (45 min)",tr:85,v:1867,sn:236,a:944,ls:944,lf:4,tp:7136,bs:5269,p:"None",vis:"Cold, dry Okanagan powder; flat light in storms.",cold:"Cold snaps to about -15°F."},
+"Mount Washington":{t:"Courtenay",mc:"Courtenay (30 min)",tr:81,v:1657,sn:430,a:1700,ls:1700,lf:8,tp:5200,bs:3543,p:"None",approx:true,vis:"Vancouver Island maritime snow; deep and heavy, frequent fog and flat light.",cold:"Mild; cold snaps to about 5°F."},
+"Powder King":{t:"Mackenzie",mc:"Prince George (2 hrs)",tr:36,v:2050,sn:480,a:1500,ls:1500,lf:3,tp:5400,bs:3350,p:"None",approx:true,vis:"Among BC's deepest snow; frequently socked-in and snowing.",cold:"Cold snaps to about -20°F."},
+"Hudson Bay Mountain":{t:"Smithers",mc:"Prince George (3.5 hrs)",tr:44,v:1759,sn:160,a:700,ls:700,lf:4,tp:5413,bs:3654,p:"Indy Pass",approx:true,vis:"Cold northern-BC snow; flat light in storms.",cold:"Cold snaps to about -20°F."},
+"Shames Mountain":{t:"Terrace",mc:"Terrace (30 min)",tr:28,v:1608,sn:475,a:255,ls:255,lf:2,tp:4000,bs:2392,p:"Indy Pass",approx:true,vis:"Among Canada's snowiest; frequently socked-in and snowing.",cold:"Cold snaps to about -15°F."},
+"Manning Park Resort":{t:"Manning Park",mc:"Vancouver (2.5 hrs)",tr:30,v:1411,sn:200,a:140,ls:140,lf:4,tp:6824,bs:5413,p:"None",approx:true,vis:"Cold Cascade snow; quiet and remote, flat light in storms.",cold:"Cold snaps to about -10°F."},
+"Sasquatch Mountain":{t:"Agassiz",mc:"Vancouver (2 hrs)",tr:53,v:1240,sn:200,a:400,ls:400,lf:4,tp:4862,bs:3622,p:"None",approx:true,vis:"Coastal-influenced snow; often socked-in, flat light.",cold:"Cold snaps to about 5°F."},
+"Baldy Mountain Resort":{t:"Oliver",mc:"Penticton (1 hr)",tr:35,v:1312,sn:230,a:600,ls:600,lf:4,tp:7606,bs:6294,p:"None",approx:true,vis:"Cold, dry Okanagan powder; quiet and uncrowded.",cold:"Cold snaps to about -15°F."},
+// Alberta
+"Canyon Ski Resort":{t:"Red Deer",mc:"Red Deer (10 min)",tr:24,v:500,sn:80,a:60,ls:60,lf:5,tp:3000,bs:2500,p:"None",approx:true,vis:"Cold, dry prairie-edge snow; snowmaking-backed.",cold:"Cold snaps to about -25°F."},"Rabbit Hill":{t:"Edmonton",mc:"Edmonton (30 min)",tr:25,v:300,sn:60,a:40,ls:40,lf:5,tp:2400,bs:2100,p:"None",approx:true,vis:"Cold prairie snow; snowmaking-reliant.",cold:"Cold snaps to about -25°F."},
+// Quebec
+"Mont-Sainte-Anne":{t:"Beaupré",mc:"Quebec City (30 min)",tr:71,v:2050,sn:187,a:547,ls:547,lf:9,tp:2625,bs:575,p:"None",vis:"Cold Quebec snow; frequent cloud and wind off the St. Lawrence.",cold:"Cold snaps to about -25°F."},
+"Le Massif de Charlevoix":{t:"Petite-Rivière-Saint-François",mc:"Quebec City (1.25 hrs)",tr:53,v:2526,sn:254,a:566,ls:566,lf:12,tp:2644,bs:118,p:"None",vis:"Cold Charlevoix snow; ski toward the St. Lawrence, frequent cloud.",cold:"Cold snaps to about -25°F."},
+"Bromont":{t:"Bromont",mc:"Montreal (45 min)",tr:141,v:1263,sn:140,a:450,ls:450,lf:9,tp:1660,bs:397,p:"None",approx:true,vis:"Cold Eastern Townships snow; huge night-skiing terrain, snowmaking.",cold:"Cold snaps to about -20°F."},
+"Mont Saint-Sauveur":{t:"Saint-Sauveur",mc:"Montreal (45 min)",tr:38,v:700,sn:130,a:140,ls:140,lf:8,tp:1380,bs:680,p:"None",approx:true,vis:"Cold Laurentian snow; world-class night skiing, snowmaking.",cold:"Cold snaps to about -20°F."},
+"Owl's Head":{t:"Mansonville",mc:"Montreal (1.5 hrs)",tr:50,v:1558,sn:160,a:163,ls:163,lf:6,tp:2342,bs:784,p:"None",vis:"Cold Eastern Townships snow; lake views, flat light in storms.",cold:"Cold snaps to about -20°F."},
+"Mont Orford":{t:"Orford",mc:"Montreal (1.5 hrs)",tr:62,v:1700,sn:124,a:245,ls:245,lf:7,tp:2743,bs:1043,p:"None",vis:"Cold Eastern Townships snow; three peaks, frequent cloud.",cold:"Cold snaps to about -20°F."},
+"Stoneham":{t:"Stoneham",mc:"Quebec City (20 min)",tr:43,v:1380,sn:130,a:221,ls:221,lf:9,tp:2075,bs:695,p:"None",approx:true,vis:"Cold Quebec City snow; sheltered bowl with night skiing.",cold:"Cold snaps to about -25°F."},
+"Val Saint-Côme":{t:"Saint-Côme",mc:"Montreal (1.25 hrs)",tr:34,v:984,sn:160,a:100,ls:100,lf:5,tp:2500,bs:1516,p:"None",approx:true,vis:"Cold Lanaudière snow; night skiing, snowmaking.",cold:"Cold snaps to about -20°F."},
+"Massif du Sud":{t:"Saint-Philémon",mc:"Quebec City (1 hr)",tr:35,v:1335,sn:240,a:150,ls:150,lf:3,tp:3000,bs:1665,p:"None",approx:true,vis:"One of southern Quebec's snowiest; frequently snowing.",cold:"Cold snaps to about -25°F."},
+"Le Valinouët":{t:"Saint-David-de-Falardeau",mc:"Saguenay (45 min)",tr:30,v:1148,sn:230,a:120,ls:120,lf:3,tp:2789,bs:1641,p:"None",approx:true,vis:"Deep natural Saguenay snow; frequently snowing, no snowmaking.",cold:"Cold snaps to about -25°F."},
+"Mont Blanc":{t:"Saint-Faustin",mc:"Montreal (1 hr)",tr:41,v:984,sn:150,a:100,ls:100,lf:6,tp:1968,bs:984,p:"None",approx:true,vis:"Cold Laurentian snow; snowmaking-backed.",cold:"Cold snaps to about -20°F."},
+"Le Relais":{t:"Lac-Beauport",mc:"Quebec City (20 min)",tr:30,v:735,sn:130,a:50,ls:50,lf:5,tp:1535,bs:800,p:"None",approx:true,vis:"Cold Quebec City snow; night skiing, snowmaking.",cold:"Cold snaps to about -25°F."},
+// Ontario
+"Blue Mountain":{t:"The Blue Mountains",mc:"Toronto (2 hrs)",tr:43,v:720,sn:60,a:360,ls:360,lf:11,tp:1483,bs:763,p:"None",approx:true,vis:"Grey Georgian Bay skies; snowmaking plus lake-effect.",cold:"Cold snaps to about -15°F."},
+"Mount St. Louis Moonstone":{t:"Coldwater",mc:"Toronto (1.5 hrs)",tr:35,v:551,sn:53,a:180,ls:180,lf:12,tp:1150,bs:599,p:"None",approx:true,vis:"Grey central-Ontario skies; snowmaking-reliant.",cold:"Cold snaps to about -15°F."},
+"Horseshoe Resort":{t:"Barrie",mc:"Toronto (1.5 hrs)",tr:29,v:304,sn:87,a:60,ls:60,lf:6,tp:1115,bs:811,p:"None",approx:true,vis:"Grey central-Ontario skies; snowmaking-reliant.",cold:"Cold snaps to about -15°F."},
+"Calabogie Peaks":{t:"Calabogie",mc:"Ottawa (1 hr)",tr:25,v:781,sn:37,a:80,ls:80,lf:3,tp:1339,bs:558,p:"Indy Pass",approx:true,vis:"Cold eastern-Ontario snow; highest in southern ON, snowmaking.",cold:"Cold snaps to about -20°F."},
+"Searchmont":{t:"Searchmont",mc:"Sault Ste. Marie (40 min)",tr:26,v:703,sn:132,a:160,ls:160,lf:4,tp:1503,bs:800,p:"None",approx:true,vis:"Lake Superior snowbelt; frequently grey and snowing.",cold:"Cold snaps to about -20°F."},
+"Sir Sam's":{t:"Eagle Lake",mc:"Toronto (2.5 hrs)",tr:14,v:700,sn:100,a:40,ls:40,lf:4,tp:1400,bs:700,p:"None",approx:true,vis:"Cold Haliburton Highlands snow; snowmaking-backed.",cold:"Cold snaps to about -20°F."},
+"Hockley Valley":{t:"Mono",mc:"Toronto (1 hr)",tr:15,v:365,sn:80,a:35,ls:35,lf:5,tp:1480,bs:1115,p:"None",approx:true,vis:"Grey southern-Ontario skies; snowmaking-reliant.",cold:"Cold snaps to about -15°F."},
+"Boler Mountain":{t:"London",mc:"London (15 min)",tr:15,v:220,sn:80,a:35,ls:35,lf:4,tp:920,bs:700,p:"None",approx:true,vis:"Grey southwest-Ontario skies; lake-effect plus snowmaking.",cold:"Cold snaps to about -15°F."},
+"Loch Lomond":{t:"Thunder Bay",mc:"Thunder Bay (15 min)",tr:17,v:750,sn:100,a:60,ls:60,lf:3,tp:1430,bs:680,p:"None",approx:true,vis:"Cold northwest-Ontario snow; lake-effect and snowmaking.",cold:"Cold snaps to about -25°F."},
+"Dagmar":{t:"Ashburn",mc:"Toronto (1 hr)",tr:16,v:300,sn:80,a:30,ls:30,lf:6,tp:1000,bs:700,p:"None",approx:true,vis:"Grey southern-Ontario skies; 100% snowmaking.",cold:"Cold snaps to about -15°F."},
+"Lakeridge":{t:"Uxbridge",mc:"Toronto (1 hr)",tr:23,v:300,sn:80,a:40,ls:40,lf:7,tp:1000,bs:700,p:"None",approx:true,vis:"Grey southern-Ontario skies; 100% snowmaking.",cold:"Cold snaps to about -15°F."},
+"Snow Valley (Ontario)":{t:"Barrie",mc:"Barrie (10 min)",tr:14,v:300,sn:90,a:35,ls:35,lf:8,tp:1000,bs:700,p:"None",approx:true,vis:"Grey central-Ontario skies; snowmaking-reliant.",cold:"Cold snaps to about -15°F."},
+// Saskatchewan
+"Table Mountain":{t:"Battleford",mc:"Saskatoon (1.75 hrs)",tr:11,v:360,sn:50,a:45,ls:45,lf:4,tp:2200,bs:1840,p:"None",approx:true,vis:"Cold, dry prairie snow; snowmaking-backed.",cold:"Cold snaps to about -30°F."},"Mission Ridge Winter Park (SK)":{t:"Fort Qu'Appelle",mc:"Regina (1 hr)",tr:18,v:250,sn:50,a:40,ls:40,lf:4,tp:2100,bs:1850,p:"None",approx:true,vis:"Cold, dry prairie snow; snowmaking-backed.",cold:"Cold snaps to about -30°F."},"Duck Mountain (SK)":{t:"Kamsack",mc:"Saskatoon (3.5 hrs)",tr:19,v:435,sn:60,a:50,ls:50,lf:3,tp:2300,bs:1865,p:"None",approx:true,vis:"Cold prairie-upland snow; quiet and remote.",cold:"Cold snaps to about -30°F."},
+// Manitoba
+"Asessippi":{t:"Inglis",mc:"Winnipeg (3.5 hrs)",tr:26,v:397,sn:100,a:200,ls:200,lf:4,tp:1900,bs:1503,p:"None",approx:true,vis:"Cold, dry prairie snow; snowmaking-backed.",cold:"Cold snaps to about -30°F."},"Holiday Mountain (MB)":{t:"La Rivière",mc:"Winnipeg (1.5 hrs)",tr:15,v:225,sn:60,a:30,ls:30,lf:4,tp:1500,bs:1275,p:"None",approx:true,vis:"Cold, dry prairie snow; snowmaking-reliant.",cold:"Cold snaps to about -30°F."},"Falcon Ridge":{t:"Falcon Lake",mc:"Winnipeg (1.5 hrs)",tr:8,v:160,sn:60,a:25,ls:25,lf:2,tp:1300,bs:1140,p:"None",approx:true,vis:"Cold Whiteshell snow; small and remote.",cold:"Cold snaps to about -30°F."},
+// New Brunswick
+"Crabbe Mountain":{t:"Central Hainesville",mc:"Fredericton (45 min)",tr:32,v:853,sn:120,a:80,ls:80,lf:3,tp:1300,bs:447,p:"None",approx:true,vis:"Cold Maritime snow; highest in the Maritimes, snowmaking.",cold:"Cold snaps to about -20°F."},"Poley Mountain":{t:"Sussex",mc:"Saint John (45 min)",tr:32,v:660,sn:120,a:100,ls:100,lf:4,tp:1260,bs:600,p:"None",approx:true,vis:"Cold Maritime snow; snowmaking-backed.",cold:"Cold snaps to about -15°F."},"Sugarloaf (NB)":{t:"Atholville",mc:"Bathurst (1.5 hrs)",tr:25,v:600,sn:150,a:55,ls:55,lf:3,tp:1300,bs:700,p:"None",approx:true,vis:"Cold northern-NB snow; provincial park, snowmaking.",cold:"Cold snaps to about -20°F."},
+// Nova Scotia
+"Ski Wentworth":{t:"Wentworth",mc:"Halifax (1.5 hrs)",tr:23,v:815,sn:150,a:120,ls:120,lf:4,tp:1115,bs:300,p:"None",approx:true,vis:"Cold Nova Scotia snow; snowmaking-backed.",cold:"Cold snaps to about -10°F."},"Ski Martock":{t:"Windsor",mc:"Halifax (1 hr)",tr:18,v:600,sn:90,a:40,ls:40,lf:4,tp:600,bs:0,p:"None",approx:true,vis:"Cold Nova Scotia snow; snowmaking-reliant.",cold:"Cold snaps to about -10°F."},"Cape Smokey":{t:"Ingonish",mc:"Sydney, NS (1.25 hrs)",tr:15,v:1000,sn:160,a:85,ls:85,lf:1,tp:1100,bs:100,p:"Indy Pass",approx:true,vis:"Cold Cape Breton snow; ocean-side, frequently windy and grey.",cold:"Cold snaps to about -10°F."},
+// Newfoundland and Labrador
+"Marble Mountain":{t:"Steady Brook",mc:"Corner Brook (10 min)",tr:43,v:1759,sn:192,a:225,ls:225,lf:4,tp:1759,bs:0,p:"None",approx:true,vis:"Deep Newfoundland snow; frequently snowing, windy and grey.",cold:"Cold snaps to about -10°F."},"White Hills Resort":{t:"Clarenville",mc:"St. John's (2 hrs)",tr:30,v:700,sn:160,a:80,ls:80,lf:3,tp:1000,bs:300,p:"None",approx:true,vis:"Cold Newfoundland snow; frequently windy and grey.",cold:"Cold snaps to about -10°F."},
+// Yukon
+"Mount Sima":{t:"Whitehorse",mc:"Whitehorse (20 min)",tr:15,v:1043,sn:80,a:90,ls:90,lf:2,tp:4291,bs:3248,p:"None",approx:true,vis:"Cold, dry subarctic snow; short daylight, snowmaking-backed.",cold:"Cold snaps to about -30°F."}
+};
+STUBS.forEach(x => { const m = META[x.n] || {}; RESORTS.push(Object.assign({ stub: !m.a }, x, m)); });
+
+/* ============================================================================
+   VISIBILITY & EXTREME-COLD PROFILES (researched per resort).
+   vis  = typical visibility character (clear / fog / flat light / whiteout)
+   cold = whether hard cold spells occur, and the approximate low (°F)
+============================================================================ */
+const WX = {
+"Whistler Blackcomb":{vis:"Frequently socked-in by coastal cloud with flat light on storm days; bright and clear between systems.",cold:"Mild maritime air — cold snaps rarely dip below about 5°F."},
+"Alta":{vis:"Heavy snow flattens light during storms, then skies clear to sharp bluebird soon after.",cold:"Cold Wasatch snaps to roughly -10°F in midwinter."},
+"Jackson Hole":{vis:"Storm days turn flat and foggy; valley inversions trap morning fog before clearing.",cold:"Bitter Arctic outbreaks to about -25°F, occasionally -35°F in the valley."},
+"Snowbird":{vis:"Dense storm snow flattens light, then opens to brilliant clear ridgelines.",cold:"Hard cold snaps to around -10°F."},
+"Banff Sunshine Village":{vis:"Mostly clear and bright; wind and blowing snow can flatten light up high.",cold:"Brutal Arctic cold to about -30°F when fronts drop from the north."},
+"Vail":{vis:"Generally excellent; fast storms bring brief flat light, then abundant sun.",cold:"High-country cold snaps to roughly -20°F."},
+"Snowmass":{vis:"Sunny and clear most days with sharp visibility.",cold:"Cold snaps near -15°F at altitude."},
+"Telluride":{vis:"Deep-blue clear skies dominate; storms briefly flatten light.",cold:"Cold snaps to about -15°F in the box canyon."},
+"Snowbasin":{vis:"Clear and sunny between storms; sheltered from the worst wind.",cold:"Cold snaps to around -10°F."},
+"Beaver Creek":{vis:"Mostly sunny with good visibility; brief flat light in storms.",cold:"Cold snaps to roughly -15°F."},
+"Lake Louise":{vis:"Bright and clear much of the time, but wind whips up flat light on the high bowls.",cold:"Savage Arctic cold to -35°F or lower in deep outbreaks."},
+"Alyeska":{vis:"Often grey and socked-in with low cloud and flat light; short daylight compounds it.",cold:"Coastal air moderates extremes; cold snaps to about -10°F."},
+"Big Sky":{vis:"Clear and sunny most days; excellent long-range visibility from Lone Peak.",cold:"Arctic blasts to around -30°F."},
+"Revelstoke":{vis:"Frequently socked-in and snowing with low cloud, fog and flat light.",cold:"Interior cold snaps to about -20°F."},
+"Arapahoe Basin":{vis:"High and exposed; wind and ground blizzards flatten light, otherwise intense clear sun.",cold:"Cold snaps to roughly -20°F at 13,000 ft."},
+"Breckenridge":{vis:"Very sunny with crisp visibility; wind on the peaks can blow snow flat.",cold:"Cold snaps to about -20°F."},
+"Copper":{vis:"Mostly clear and bright; brief storm-day flat light.",cold:"Cold snaps to roughly -20°F."},
+"Aspen Highlands":{vis:"Sunny and clear with sharp light most days.",cold:"Cold snaps near -15°F."},
+"Keystone":{vis:"Generally clear and sunny; quick storms flatten light briefly.",cold:"Cold snaps to about -20°F."},
+"Winter Park":{vis:"Bright between storms; wind off the Divide raises flat light and ground blizzards.",cold:"Fraser-valley cold to roughly -25°F — among Colorado's coldest."},
+"Mammoth":{vis:"Brilliant high-altitude sun with superb visibility; big storms bring whiteouts and wind hold.",cold:"Cold snaps to about 0°F up high."},
+"Palisades Tahoe":{vis:"Bright Sierra sun most days; major storms cause whiteouts and flat light.",cold:"Mild — cold snaps to around 5°F."},
+"Sun Valley":{vis:"Reliably clear, sunny and sharp; flat light is rare.",cold:"High-desert cold snaps to about -15°F."},
+"Grand Targhee":{vis:"Famously socked-in — frequent fog, low cloud and flat light while it snows.",cold:"Cold snaps to roughly -20°F."},
+"Steamboat":{vis:"Often cloudy and snowing with flat light during cycles; clears between.",cold:"Cold snaps to about -25°F in the valley."},
+"Big White":{vis:"Frequent low cloud, fog and rime create flat light and 'snow-ghost' whiteouts.",cold:"Interior cold snaps to around -20°F."},
+"Marmot Basin":{vis:"Often clear and bright in Jasper's dry air; wind can flatten light up high.",cold:"Frigid Arctic cold to -35°F or lower."},
+"Kicking Horse":{vis:"Cloudy and flat during storms on the steep upper faces; clears after.",cold:"Cold snaps to about -20°F."},
+"Whitefish":{vis:"Frequently socked-in with low cloud, fog and rime — flat light is common.",cold:"Cold snaps to roughly -25°F."},
+"Deer Valley":{vis:"Sunny and clear most days with sharp light.",cold:"Cold snaps to about -10°F."},
+"Crested Butte":{vis:"Mostly clear and bright; storms bring brief flat light.",cold:"One of Colorado's cold spots — snaps to about -25°F."},
+"Park City":{vis:"Sunny and clear with good visibility; brief storm flat light.",cold:"Cold snaps to around -10°F."},
+"Panorama":{vis:"Often clear and calm; flat light limited to storm days.",cold:"Cold snaps to about -20°F."},
+"Schweitzer":{vis:"Frequent low cloud and fog off the lake bring flat light.",cold:"Cold snaps to roughly -10°F."},
+"Mount Bachelor":{vis:"Exposed summit is often socked-in with fog, wind and whiteout flat light.",cold:"Maritime — cold snaps to about 0°F."},
+"Heavenly":{vis:"Sunny with sweeping lake views; storms bring flat light and wind hold.",cold:"Mild — cold snaps to around 5°F."},
+"Sun Peaks":{vis:"Clear and calm much of the time; some low cloud during storms.",cold:"Cold snaps to about -20°F."},
+"Kirkwood":{vis:"Bright between storms; huge dumps bring whiteouts and flat light.",cold:"Cold snaps to roughly 0°F up high."},
+"Aspen Mountain":{vis:"Sunny and clear with sharp visibility.",cold:"Cold snaps near -15°F."},
+"Powder Mountain":{vis:"Clear and sunny between frequent storms; flat light while snowing.",cold:"Cold snaps to about -10°F."},
+"Solitude":{vis:"Storm flat light gives way to quiet bluebird clarity.",cold:"Cold Cottonwood snaps to roughly -10°F."},
+"Brighton":{vis:"Flat light during heavy storm snow; bright and clear after.",cold:"Cold snaps to around -10°F."},
+"Wolf Creek":{vis:"Often overcast and snowing with persistent flat light at the pass.",cold:"Cold snaps to about -20°F."},
+"Silver Star":{vis:"Frequent low cloud, fog and rime mean flat light and limited visibility.",cold:"Interior cold snaps to around -20°F."},
+"Red Mountain":{vis:"Often cloudy and flat during storms on the steep trees; clears between.",cold:"Cold snaps to about -18°F."},
+"Taos":{vis:"Sunny and sharp under deep-blue skies; flat light is brief.",cold:"High-desert cold snaps to roughly -10°F."},
+"Crystal":{vis:"Maritime cloud and fog bring frequent flat light; Rainier views on clear days.",cold:"Mild — cold snaps to about 5°F."},
+"Sierra-at-Tahoe":{vis:"Sunny between storms; big systems bring whiteouts in the trees.",cold:"Cold snaps to around 5°F."},
+"Mount Baker":{vis:"Relentlessly socked-in — fog, low cloud and flat light dominate storm cycles.",cold:"Maritime — cold snaps seldom below about 10°F."},
+"Northstar":{vis:"Sheltered trees keep light usable; sunny between storms.",cold:"Cold snaps to about 5°F."},
+"Fernie":{vis:"Cloudy and flat while snowing in the bowls; clears to bright after.",cold:"Cold snaps to roughly -20°F."},
+"Loveland":{vis:"High and wind-blasted; ground blizzards flatten light, otherwise intense sun.",cold:"Cold snaps to about -20°F atop the Divide."},
+"Purgatory":{vis:"Sunny and clear most days with good visibility.",cold:"Cold snaps to roughly -15°F."},
+"Castle Mountain":{vis:"Wind and blowing snow flatten light; clear and bright between.",cold:"Arctic cold to about -30°F."},
+"Bear Valley":{vis:"Sunny with good visibility; storms bring flat light.",cold:"Cold snaps to around 5°F."},
+"Sugar Bowl":{vis:"Bright between storms; Donner Pass whiteouts during big systems.",cold:"Cold snaps to about 5°F."},
+"Mount Rose":{vis:"High and clear with sweeping basin views; wind can flatten light.",cold:"Cold snaps to roughly 0°F."},
+"Sundance":{vis:"Clear, calm and sheltered with good light.",cold:"Cold snaps to about -10°F."},
+"Mission Ridge":{vis:"Dry east-side air keeps skies clear and light sharp.",cold:"Cold snaps to roughly -5°F."},
+"Mount Hood Meadows":{vis:"Frequently foggy and socked-in with flat light and wind.",cold:"Maritime — cold snaps to about 0°F."},
+"White Pass":{vis:"Low cloud and fog bring flat light; drier and clearer to the east.",cold:"Cold snaps to around 0°F."},
+"Brian Head":{vis:"High-desert sun keeps skies clear and bright.",cold:"Cold snaps to about -10°F with big overnight swings."},
+"Killington":{vis:"Variable — wind and cloud flatten light on the peak; clearer below.",cold:"Cold snaps to roughly -15°F, colder with wind chill."},
+"Tremblant":{vis:"Often clear and crisp; storms and wind bring flat light.",cold:"Bitter Laurentian cold to about -25°F."},
+"Stowe":{vis:"Frequent cloud and wind on Mansfield flatten light; bright in the valley.",cold:"Cold snaps to roughly -20°F."},
+"49 Degrees North":{vis:"Low cloud and fog bring frequent flat light.",cold:"Cold snaps to about -10°F."},
+"Kimberley":{vis:"Clear, sunny and calm with sharp light.",cold:"Cold snaps to roughly -22°F."},
+"Snow King":{vis:"Clear above valley fog, which traps inversions in town.",cold:"Frigid valley cold to about -25°F."},
+"Mount Norquay":{vis:"Bright and clear; exposed runs catch wind-driven flat light.",cold:"Arctic cold to about -30°F."},
+"Stevens Pass":{vis:"Low cloud, fog and flat light are common during storms.",cold:"Maritime — cold snaps to around 5°F."},
+"Jay Peak":{vis:"The 'Jay Cloud' keeps it socked-in and snowing with frequent flat light.",cold:"Cold snaps to roughly -20°F."},
+"China Peak":{vis:"Sunny with good visibility; storms bring flat light.",cold:"Cold snaps to about 5°F."},
+"Sugarbush":{vis:"Cloud and wind flatten light up high; clearer lower down.",cold:"Cold snaps to roughly -18°F."},
+"Buttermilk":{vis:"Sunny, open and clear with easy light.",cold:"Cold snaps near -15°F."},
+"Timberline Lodge":{vis:"High on Hood it's often fogbound with whiteout flat light and wind.",cold:"Maritime — cold snaps to about 0°F."},
+"Nakiska":{vis:"Clear and bright but wind-exposed; chinooks and blowing snow flatten light.",cold:"Arctic cold to about -30°F between chinook thaws."},
+"Sugarloaf":{vis:"Above-treeline Snowfields catch wind and flat light; clearer below.",cold:"Cold snaps to roughly -25°F."},
+"Bretton Woods":{vis:"Generally clear in the valley; Mt Washington weather brings wind and flat light.",cold:"Cold snaps to about -20°F."},
+"Eldora":{vis:"Relentless Front Range wind drives ground blizzards and flat light.",cold:"Cold snaps to roughly -15°F, brutal with wind chill."},
+"Diamond Peak":{vis:"Sunny lakeside clarity with great views; brief storm flat light.",cold:"Cold snaps to around 5°F."},
+"Lookout Pass":{vis:"Low cloud and fog bring frequent flat light.",cold:"Cold snaps to about -10°F."},
+"Willamette Pass":{vis:"Frequently socked-in and foggy with flat light.",cold:"Maritime — cold snaps to around 0°F."},
+"Homewood":{vis:"Bright with stunning lake views; storms bring flat light.",cold:"Cold snaps to about 5°F."},
+"Sunday River":{vis:"Wind-exposed peaks flatten light; clearer in the valleys.",cold:"Cold snaps to roughly -20°F, colder with wind chill."},
+"Stratton":{vis:"Summit cloud and wind flatten light; brighter below.",cold:"Cold snaps to about -15°F."},
+"Whiteface":{vis:"Brutally windy and often cloud-capped with flat light on the exposed summit.",cold:"Savage Arctic cold to -25°F, with far lower wind chills."},
+"Dodge Ridge":{vis:"Sunny with good visibility; flat light in storms.",cold:"Cold snaps to around 10°F."},
+"Saddleback":{vis:"Remote and wind-exposed; flat light common above treeline.",cold:"Cold snaps to roughly -25°F."},
+"Monarch":{vis:"High pass clarity with intense sun; wind flattens light in storms.",cold:"Cold snaps to about -20°F."},
+"Alpental":{vis:"Maritime cloud and fog bring frequent flat light and whiteouts.",cold:"Cold snaps to around 5°F."},
+"Waterville Valley":{vis:"Sheltered valley keeps light usable; summit wind flattens it.",cold:"Cold snaps to about -18°F."},
+"Mont Sutton":{vis:"Snowy glades with frequent cloud and flat light.",cold:"Cold snaps to roughly -22°F."},
+"Sun Valley - Dollar Mountain":{vis:"Reliably sunny, clear and sharp.",cold:"Cold snaps to about -15°F."},
+"Smugglers' Notch":{vis:"Often cloudy and snowing with flat light in the glades.",cold:"Cold snaps to roughly -20°F."},
+"Pico":{vis:"Variable cloud and flat light up high; clearer below.",cold:"Cold snaps to about -15°F."},
+"Cannon":{vis:"Ferocious Notch wind and cloud bring frequent flat light.",cold:"Cold snaps to roughly -20°F, with extreme wind chill."},
+"Ski Cooper":{vis:"High, dry and sunny with sharp visibility.",cold:"Near Leadville — cold snaps to about -25°F."},
+"Mount Shasta Ski Park":{vis:"Sunny between storms; Shasta systems bring fog and flat light.",cold:"Cold snaps to around 10°F."},
+"Okemo":{vis:"Generally clear and groomed-bright; brief storm flat light.",cold:"Cold snaps to about -15°F."},
+"Mount Snow":{vis:"Summit wind and cloud flatten light; clearer below.",cold:"Cold snaps to roughly -12°F."},
+"Mount Ashland":{vis:"Siskiyou fog and storms bring flat light; sunny between.",cold:"Cold snaps to about 5°F."},
+"Wildcat":{vis:"Exposed and facing Mt Washington — frequent cloud, wind and flat light.",cold:"Cold snaps to roughly -20°F, brutal wind chill."},
+"Eagle Point":{vis:"High southern-Utah sun keeps skies clear and bright.",cold:"Cold snaps to about -10°F."},
+"Mount Hood Skibowl":{vis:"Lower on Hood it's often foggy and flat, with occasional rain.",cold:"Maritime — cold snaps to around 5°F."},
+"Summit at Snoqualmie":{vis:"Low cloud, fog and flat light are routine; warm slushy spells too.",cold:"Mild — cold snaps to about 5°F."},
+"Loon":{vis:"Generally clear in the valley; wind flattens light up high.",cold:"Cold snaps to about -18°F."},
+"Mad River Glen":{vis:"Cloud and wind flatten light on the natural-snow summit.",cold:"Cold snaps to roughly -20°F."},
+"Gore":{vis:"Adirondack cloud and wind bring flat light; clearer below.",cold:"Cold snaps to about -25°F."},
+"Bromley":{vis:"Sun-facing and bright; brief storm flat light.",cold:"Cold snaps to roughly -12°F."},
+"Bolton Valley":{vis:"Often cloudy and snowing with flat light on the ridge.",cold:"Cold snaps to about -20°F."},
+"Mount Sunapee":{vis:"Generally clear; wind flattens light on top.",cold:"Cold snaps to roughly -15°F."},
+"Holiday Valley":{vis:"Lake-effect keeps it grey and overcast with frequent flat light.",cold:"Cold snaps to about -5°F."},
+"Magic Mountain":{vis:"Natural-snow trees with frequent cloud and flat light.",cold:"Cold snaps to roughly -15°F."},
+"Attitash":{vis:"Valley clarity broken by Mt Washington wind and flat light.",cold:"Cold snaps to about -18°F."},
+"Windham":{vis:"Generally clear and groomed-bright; wind flattens light on top.",cold:"Cold snaps to roughly -12°F."},
+"Snowshoe":{vis:"A high Allegheny fog pocket — frequent rime, low cloud and flat light.",cold:"Cold snaps to about -12°F."},
+"Hunter":{vis:"Wind and cloud flatten summit light; clearer below.",cold:"Cold snaps to roughly -13°F, harsh wind chill."},
+"Belleayre":{vis:"Generally clear; brief storm flat light.",cold:"Cold snaps to about -12°F."},
+"Peek'n Peak":{vis:"Lake-effect grey and overcast with frequent flat light.",cold:"Cold snaps to around -5°F."},
+"Plattekill":{vis:"Natural-snow Catskill clarity; flat light during storms.",cold:"Cold snaps to roughly -12°F."},
+"Big Snow American Dream":{vis:"Indoor and fully lit — constant, unlimited visibility year-round.",cold:"None — climate-controlled to a constant ~28°F."},
+"Big Sky (With Tram Add-on)":{vis:"Clear and sunny most days; Lone Peak's exposed summit catches wind and flat light.",cold:"Arctic blasts to around -30°F."}
+};
+
+/* ---------- persistent personal data (visited + notes) ---------- */
+const MEM_KEY = "peakfinder.v1";
+const VISITED_COLOR = "#13a05a";
+const STUB_COLOR = "#c98a3a";   // amber = pin added, stats pending
+let MEM = {};
+try { MEM = JSON.parse(localStorage.getItem(MEM_KEY) || "{}") || {}; } catch(e){ MEM = {}; }
+function memOf(name){ return MEM[name] || {}; }
+function saveMem(name, patch){
+  MEM[name] = Object.assign({}, MEM[name] || {}, patch);
+  try { localStorage.setItem(MEM_KEY, JSON.stringify(MEM)); } catch(e){}
+}
+function isVisited(name){ return !!memOf(name).visited; }
+
+/* ---------- helpers ---------- */
+const fmt = (n) => (n === null || n === undefined || n === "" ) ? "—" : Number(n).toLocaleString("en-US");
+const flag = (c) => c === "Canada" ? "🇨🇦" : c === "USA" ? "🇺🇸" : c === "Mexico" ? "🇲🇽" : "🏔️";
+
+function snowTier(sn){
+  if(sn === null || sn === undefined) return 0;
+  if(sn < 200) return 1;
+  if(sn < 300) return 2;
+  if(sn < 400) return 3;
+  if(sn < 500) return 4;
+  return 5;
+}
+const TIER_COLORS = ["#9aa5b1","#8fb8d6","#4e8ac0","#2c66ab","#1e3e8f","#14216b"];
+
+function acreScale(a){
+  if(a >= 3000) return 1.34;
+  if(a >= 1500) return 1.14;
+  if(a >= 500)  return 1.0;
+  return 0.84;
+}
+
+function weatherIcon(w){
+  const t = w.toLowerCase();
+  if(t.includes("indoor")) return "🏟️";
+  if(t.includes("sunny") || t.includes("bluebird") || t.includes("dry")) return "☀️";
+  if(t.includes("fog")) return "🌫️";
+  if(t.includes("overcast") || t.includes("cloud") || t.includes("grey")) return "🌥️";
+  if(t.includes("wind")) return "💨";
+  return "❄️";
+}
+
+/* ---------- build pin icon ---------- */
+function pinIcon(r, selected){
+  const tier = snowTier(r.sn);
+  const color = isVisited(r.n) ? VISITED_COLOR : r.stub ? STUB_COLOR : TIER_COLORS[tier];
+  const scale = acreScale(r.a);
+  const w = 26 * scale, h = 34 * scale;
+  const svg =
+    `<svg class="pin ${selected ? "selected":""}" width="${w}" height="${h}" viewBox="0 0 26 34">
+       <circle class="ring" cx="13" cy="13" r="15" fill="none" stroke="${color}" stroke-width="2.5" opacity="0"/>
+       <path d="M13 0C6 0 .5 5.5 .5 12.5 .5 22 13 34 13 34s12.5-12 12.5-21.5C25.5 5.5 20 0 13 0Z"
+             fill="${color}" stroke="#ffffff" stroke-width="1.6"/>
+       <path d="M6.5 17 L13 7 L19.5 17 Z" fill="#ffffff"/>
+       <path d="M11.4 12.5 L13 10 L14.6 12.5" fill="none" stroke="${color}" stroke-width="1" opacity=".85"/>
+     </svg>`;
+  return L.divIcon({
+    html: svg, className:"pin-wrap",
+    iconSize:[w,h], iconAnchor:[w/2, h], tooltipAnchor:[0, -h+6]
+  });
+}
+
+/* ---------- map ---------- */
+const map = L.map("map", { zoomControl:false, minZoom:3, maxZoom:13, worldCopyJump:true })
+  .fitBounds([[19,-160],[61,-58]]);   // Mexico ↔ Alaska ↔ Maritimes on load
+
+L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+  attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+  subdomains:"abcd", maxZoom:19
+}).addTo(map);
+
+// zoom control on the right so it never collides with the brand/search card
+L.control.zoom({position:"bottomright"}).addTo(map);
+
+/* ---------- markers ---------- */
+const markers = new Map();   // name -> {marker, r}
+let selectedName = null;
+
+RESORTS.forEach(r => {
+  const m = L.marker([r.lat, r.lng], { icon: pinIcon(r, false), riseOnHover:true, keyboard:true, title:r.n });
+  m.bindTooltip(
+    `<div class="tip-name">${r.n}</div>
+     <div class="tip-loc"><span class="tip-flag">${flag(r.c)}</span>${r.t ? r.t + ", " : ""}${r.s}, ${r.c}</div>`,
+    { className:"resort-tip", direction:"top", offset:[0,0], opacity:1 }
+  );
+  m.on("click", (e) => { L.DomEvent.stopPropagation(e); openPanel(r.n); });
+  m.addTo(map);
+  markers.set(r.n, { marker:m, r });
+});
+
+/* ---------- detail panel ---------- */
+const panel = document.getElementById("panel");
+
+function statCell(k, v, unit, cls){
+  return `<div class="stat ${cls||""}">
+    <div class="k">${k}</div>
+    <div class="v">${v}${unit?`<span class="u">${unit}</span>`:""}</div>
+  </div>`;
+}
+
+function openPanel(name){
+  const entry = markers.get(name);
+  if(!entry) return;
+  const r = entry.r;
+
+  // selection visuals
+  if(selectedName && markers.has(selectedName)){
+    const prev = markers.get(selectedName);
+    prev.marker.setIcon(pinIcon(prev.r, false));
+  }
+  entry.marker.setIcon(pinIcon(r, true));
+  selectedName = name;
+
+  // header
+  document.getElementById("p-rank").innerHTML =
+    r.rk ? `★ Overall rank #${r.rk} <span style="opacity:.7">/ 121</span>`
+         : (r.stub ? `📍 Location added · stats coming soon` : `📍 ${r.s}`);
+  document.getElementById("p-name").textContent = r.n;
+  document.getElementById("p-loc").innerHTML =
+    `<span>${flag(r.c)}</span><span>${r.t ? r.t + ", " : ""}${r.s}, ${r.c}</span>`;
+  document.getElementById("p-pass").innerHTML =
+    `<span style="opacity:.75">Pass</span> &nbsp;<strong>${r.p && r.p!=="None" ? r.p : "Independent / none"}</strong>`;
+
+  // primary stats (all spec-required + key extras)
+  document.getElementById("p-stats").innerHTML =
+    statCell("❄ Snowfall", fmt(r.sn), (r.sn!=null)?'"/yr':"", "snow") +
+    statCell("⛷ Trails", fmt(r.tr), "") +
+    statCell("⛰ Vertical", fmt(r.v), " ft") +
+    statCell("🚡 Lifts", fmt(r.lf), "") +
+    statCell("Skiable acres", fmt(r.a), "") +
+    statCell("Lift-served", fmt(r.ls), " ac");
+
+  // location rows (required: nearest town + nearest 100k+ city) + elevations
+  document.getElementById("p-location").innerHTML =
+    `<div class="row"><span class="lab">📍 Nearest town</span><span class="val">${r.t || "—"}</span></div>
+     <div class="row"><span class="lab">🏙 Nearest city (100k+)</span><span class="val">${r.mc || "—"}</span></div>
+     <div class="row"><span class="lab">▲ Summit elevation</span><span class="val">${fmt(r.tp)} ft</span></div>
+     <div class="row"><span class="lab">▼ Base elevation</span><span class="val">${fmt(r.bs)} ft</span></div>`;
+
+  // weather
+  const wx = WX[r.n] || { vis:r.vis || "—", cold:r.cold || "—" };
+  document.getElementById("p-vis").textContent = wx.vis || "—";
+  document.getElementById("p-cold").textContent = wx.cold || "—";
+  // cold-severity icon: indoor → arena, sub-zero snaps → freezing face, otherwise thermometer
+  const coldTxt = wx.cold || "";
+  document.getElementById("p-cold-ico").textContent =
+    /^None/i.test(coldTxt) ? "🏟️" : /-\d/.test(coldTxt) ? "🥶" : "🌡️";
+
+  // snowfall bar (relative to 600" benchmark)
+  const pct = (r.sn==null) ? 0 : Math.min(100, Math.round(r.sn/600*100));
+  document.getElementById("p-snowfill").style.width = pct + "%";
+  document.getElementById("p-snowcap").textContent =
+    r.stub ? "Snowfall — stats coming soon"
+    : r.sn==null ? "Indoor — machine-made snow"
+    : `${fmt(r.sn)}" average annual snowfall`;
+
+  document.getElementById("p-approx").style.display = r.approx ? "block" : "none";
+
+  // visited toggle + personal note
+  setVisitToggle(isVisited(r.n));
+  const noteEl = document.getElementById("p-note");
+  noteEl.value = memOf(r.n).note || "";
+  document.getElementById("p-note-status").textContent = "Saved automatically to this browser";
+
+  panel.classList.add("open");
+  panel.setAttribute("aria-hidden","false");
+}
+
+function setVisitToggle(on){
+  const b = document.getElementById("p-visit");
+  b.classList.toggle("on", on);
+  b.setAttribute("aria-pressed", on ? "true" : "false");
+  document.getElementById("p-visit-label").textContent = on ? "Skied here ✓" : "Mark as visited";
+}
+
+function refreshIcon(name){
+  const e = markers.get(name);
+  if(e) e.marker.setIcon(pinIcon(e.r, name === selectedName));
+}
+
+function closePanel(){
+  panel.classList.remove("open");
+  panel.setAttribute("aria-hidden","true");
+  if(selectedName && markers.has(selectedName)){
+    const prev = markers.get(selectedName);
+    prev.marker.setIcon(pinIcon(prev.r, false));
+  }
+  selectedName = null;
+}
+
+document.getElementById("closeBtn").addEventListener("click", closePanel);
+map.on("click", closePanel);
+document.addEventListener("keydown", (e)=>{
+  if(e.key==="Escape" && document.activeElement !== document.getElementById("p-note")) closePanel();
+});
+
+/* visited toggle → persist + recolor pin */
+document.getElementById("p-visit").addEventListener("click", ()=>{
+  if(!selectedName) return;
+  const now = !isVisited(selectedName);
+  saveMem(selectedName, { visited: now });
+  setVisitToggle(now);
+  refreshIcon(selectedName);
+});
+
+/* personal note → autosave to localStorage */
+const noteEl = document.getElementById("p-note");
+noteEl.addEventListener("input", ()=>{
+  if(!selectedName) return;
+  saveMem(selectedName, { note: noteEl.value });
+  const s = document.getElementById("p-note-status");
+  s.textContent = "Saved ✓"; s.style.opacity = "1";
+  clearTimeout(noteEl._t);
+  noteEl._t = setTimeout(()=>{ s.textContent = "Saved automatically to this browser"; s.style.opacity = ".5"; }, 1200);
+});
+
+/* ---------- search ---------- */
+const dl = document.getElementById("resortList");
+RESORTS.slice().sort((a,b)=>a.n.localeCompare(b.n)).forEach(r=>{
+  const o = document.createElement("option"); o.value = r.n; dl.appendChild(o);
+});
+const searchEl = document.getElementById("search");
+function gotoResort(name){
+  const entry = markers.get(name);
+  if(!entry) return;
+  if(!map.hasLayer(entry.marker)) entry.marker.addTo(map);  // reveal even if filtered out
+  map.flyTo([entry.r.lat, entry.r.lng], 8, { duration:.8 });
+  map.once("moveend", ()=> openPanel(name));
+}
+searchEl.addEventListener("change", ()=>{
+  const name = searchEl.value.trim();
+  if(markers.has(name)){ gotoResort(name); searchEl.blur(); }
+});
+searchEl.addEventListener("keydown",(e)=>{
+  if(e.key==="Enter"){
+    const exact = [...markers.keys()].find(n=>n.toLowerCase()===searchEl.value.trim().toLowerCase())
+      || [...markers.keys()].find(n=>n.toLowerCase().includes(searchEl.value.trim().toLowerCase()));
+    if(exact){ searchEl.value = exact; gotoResort(exact); searchEl.blur(); }
+  }
+});
+
+document.getElementById("count").textContent = RESORTS.length;
+// hide the "stats pending" (amber) legend key when no pin-only resorts remain
+document.getElementById("legend-amber").style.display = RESORTS.some(r => r.stub) ? "" : "none";
+
+/* ---------- filters: state · pass · skiable acres · snowfall ---------- */
+const fState = document.getElementById("f-state");
+[...new Set(RESORTS.map(r => r.s))].sort().forEach(s => {
+  const o = document.createElement("option"); o.value = s; o.textContent = s; fState.appendChild(o);
+});
+const fPass  = document.getElementById("f-pass");
+const fAcres = document.getElementById("f-acres");
+const fSnow  = document.getElementById("f-snow");
+const fReset = document.getElementById("f-reset");
+const fCount = document.getElementById("f-count");
+
+function passMatch(r, val){
+  if(!val) return true;
+  if(val === "__indep") return !r.p || /^none/i.test(r.p) || /independent/i.test(r.p);
+  return !!r.p && r.p.toLowerCase().includes(val.toLowerCase());
+}
+function resortPasses(r){
+  if(fState.value && r.s !== fState.value) return false;
+  if(!passMatch(r, fPass.value)) return false;
+  const ac = +fAcres.value, sn = +fSnow.value;
+  if(ac && !(r.a >= ac)) return false;       // resorts without acreage data are hidden when this filter is on
+  if(sn && !(r.sn >= sn)) return false;       // ditto for snowfall
+  return true;
+}
+function applyFilters(){
+  let shown = 0;
+  markers.forEach(({ marker, r }) => {
+    if(resortPasses(r)){ if(!map.hasLayer(marker)) marker.addTo(map); shown++; }
+    else if(map.hasLayer(marker)) map.removeLayer(marker);
+  });
+  const active = fState.value || fPass.value || +fAcres.value || +fSnow.value;
+  fCount.textContent = active ? `${shown} of ${RESORTS.length} shown` : `${RESORTS.length} resorts`;
+  fReset.classList.toggle("on", !!active);
+  if(selectedName && markers.has(selectedName) && !resortPasses(markers.get(selectedName).r)) closePanel();
+}
+[fState, fPass, fAcres, fSnow].forEach(el => el.addEventListener("change", applyFilters));
+fReset.addEventListener("click", () => {
+  fState.value = ""; fPass.value = ""; fAcres.value = "0"; fSnow.value = "0";
+  applyFilters();
+});
+applyFilters();
+</script>
+</body>
+</html>
